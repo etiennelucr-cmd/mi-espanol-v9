@@ -65,3 +65,19 @@ TENSE_NOTES=[
  ('Le pretérito indefinido présente un événement passé comme achevé dans un cadre révolu : ayer, anoche, el año pasado. Il fait avancer le récit.','-ar : é, aste, ó, amos, asteis, aron ; -er/-ir : í, iste, ió, imos, isteis, ieron. Les radicaux irréguliers (tuv-, estuv-, pud-, pus-, sup-, vin-, quis-) prennent e, iste, o, imos, isteis, ieron sans accent. Dij- et traj- donnent dijeron et trajeron.','Ser et ir ont les mêmes formes : fui, fuiste, fue, fuimos, fuisteis, fueron. Hacer donne hice mais hizo. Buscar → busqué ; llegar → llegué ; empezar → empecé. Dormir → durmió/durmieron ; pedir → pidió/pidieron. Ne pas confondre hablé et habló.','Ayer llegué a casa y cené. — Hier je suis arrivé chez moi et j’ai dîné. Antes cenaba tarde. — Avant je dînais tard. Le premier récit avance, le second décrit une habitude.'),
  ('L’imparfait décrit le cadre, les habitudes et les actions en cours dans le passé. Il ne présente pas leur fin.','-ar : aba, abas, aba, ábamos, abais, aban ; -er/-ir : ía, ías, ía, íamos, íais, ían.','Trois verbes irréguliers : ser (era), ir (iba), ver (veía). Attention à l’accent de hablábamos et des formes en -ía.','Mientras estudiaba, sonó el teléfono. — Pendant que j’étudiais, le téléphone a sonné.'),
  ('Le futur simple situe un fait dans l’avenir et peut exprimer une supposition au présent.','Ajouter à l’infinitif : é, ás, á, emos, éis, án.','Radicaux irréguliers : tendr-, podr-, querr-, har-, dir-, saldr-, vendr-, pondr-, sabr-, habr-.','Mañana estudiaré. — Demain j’étudierai. ¿Dónde estará? — Où peut-il bien être ?')]
+
+# Exercices supplémentaires de conjugaison, sans modifier les identifiants historiques.
+for l in LESSONS:
+    lid=l['id']; pool=BANK[lid]
+    if lid=='a1-01':
+        for verb,forms in [('ser',VERBS['ser'][2]),('llamarse',['me llamo','te llamas','se llama','nos llamamos','os llamáis','se llaman'])]:
+            for i,form in enumerate(forms):
+                q=question(f'Au présent, conjugue {verb} avec {PRONOUNS[i]} (sans sujet).',[form],f'{PRONOUNS[i]} : {form}.')
+                q.update(id=f'{lid}-plus-{verb}-{i}',lesson=lid);pool.append(q)
+
+# Exercices du chapitre « Événements passés » : formes vérifiables, sans IA.
+for verb in ['hablar','comer','vivir','ser','ir','tener','estar','hacer','poder','poner','decir','venir','querer','saber']:
+    if verb not in VERBS: continue
+    for i,form in enumerate(VERBS[verb][3]):
+        q=question(f'Au passé simple (indefinido), conjugue {verb} avec {PRONOUNS[i]} (sans sujet).',[form],f'{PRONOUNS[i]} : {form}. Vérifie le radical et la terminaison du passé simple.')
+        q.update(id=f'a2-ext-02-plus-{verb}-{i}',lesson='a2-ext-02');BANK['a2-ext-02'].append(q)

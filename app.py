@@ -3,8 +3,12 @@ import hmac, copy, html
 from datetime import date, datetime, timedelta
 from school import *
 import storage
+from weather import paris_weather
+from pedagogy_plus import FIRST, PAST
+from conjugation import MODULES
+import base64
 st.set_page_config(page_title='Mi Español · Mon école',page_icon='🇪🇸',layout='wide')
-st.markdown('''<style>.block-container{max-width:1080px;padding-top:1.5rem}.hero{background:linear-gradient(115deg,#713c96,#c26c88);color:white;padding:22px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:15px}.hero h1{font-size:1.8rem;color:white;margin:0}.hero p{margin:8px 0}.scene{font-size:2rem;text-align:center;background:#ffffff25;border-radius:14px;padding:12px;min-width:120px}.scene small{display:block;font-size:.8rem}@media(max-width:600px){.hero h1{font-size:1.3rem}.scene{min-width:70px;font-size:1.4rem}}</style>''',unsafe_allow_html=True)
+st.markdown('''<style>.block-container{max-width:1320px;padding-top:1.5rem}.hero{background:linear-gradient(115deg,#713c96,#c26c88);color:white;padding:24px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:15px}.hero h1{font-size:2rem;color:white;margin:0}.hero p{margin:8px 0}.hero svg{max-width:35vw;height:auto}.hero img{display:block}.stMetric{background:#8080800b;border:1px solid #80808022;border-radius:12px;padding:12px}.scene{font-size:2rem;text-align:center;background:#ffffff25;border-radius:14px;padding:12px;min-width:120px}.scene small{display:block;font-size:.8rem}@media(max-width:600px){.hero h1{font-size:1.3rem}.scene{min-width:70px;font-size:1.4rem}}</style>''',unsafe_allow_html=True)
 if not st.session_state.get('auth'):
  st.title('🇪🇸 Mi Español · Accès privé')
  p=st.text_input('Mot de passe',type='password')
@@ -36,19 +40,29 @@ if changed and not persist():st.stop()
 @st.fragment(run_every='30s')
 def clock():
  live=now(); m,r=phase(live,s['leaves'])
- st.caption(live.strftime('%d/%m/%Y · %H:%M:%S')+' — Paris')
+ weather, stamp=paris_weather()
+ st.markdown(f'**Paris · {live:%d/%m/%Y · %H:%M:%S}**　 |　 {weather}')
+ if stamp:st.caption('Météo : Open-Meteo · données à '+stamp.replace('T',' '))
  if m!=mode or live.date()!=t.date():st.rerun()
 clock()
 scene='🏫 📚' if mode=='classe' else ('🎄 ❄️' if 'Noël' in reason else '🌙 🏫' if mode=='devoirs' or t.hour>=22 or t.hour<8 else '🔒 🏫')
 if reason=='Week-end':scene='🌳 ☀️'
 if 'Vacances' in reason and 'Noël' not in reason:scene='🏖️ 📚'
 # Illustration SVG locale, intégrée au bandeau, sans service externe.
-night=mode!='classe'; sky='#253955' if night else '#99dcef'; door='#754e43'; deco='🎄' if 'Noël' in reason else '☀️' if mode=='classe' else '🌙' if t.hour>=18 or t.hour<8 else '🔒'
-svg=f'''<svg viewBox="0 0 220 100" width="220" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="220" height="100" rx="12" fill="{sky}"/><rect y="78" width="220" height="22" fill="#8eaa76"/><path d="M40 43L110 8L180 43Z" fill="#b75b63"/><rect x="49" y="43" width="122" height="42" fill="#f2d5a5"/><rect x="96" y="54" width="28" height="31" rx="2" fill="{door}"/><rect x="60" y="52" width="24" height="19" rx="2" fill="{'#344763' if night else '#f7edaa'}"/><rect x="136" y="52" width="24" height="19" rx="2" fill="{'#344763' if night else '#f7edaa'}"/><text x="110" y="39" text-anchor="middle" font-size="11" fill="white">ESCUELA</text><text x="186" y="29" font-size="24">{deco}</text><text x="110" y="75" text-anchor="middle" font-size="14">{'🔒' if night else '✦'}</text></svg>'''
+night=t.hour>=18 or t.hour<8; sky='#253955' if night else '#99dcef'; door='#754e43'; deco='🎄' if 'Noël' in reason else '☀️' if mode=='classe' else '🌙' if night else '🔒'
+svg=f'''<svg viewBox="0 0 220 100" width="360" height="164" xmlns="http://www.w3.org/2000/svg"><rect width="220" height="100" rx="12" fill="{sky}"/><rect y="78" width="220" height="22" fill="#8eaa76"/><path d="M40 43L110 8L180 43Z" fill="#b75b63"/><rect x="49" y="43" width="122" height="42" fill="#f2d5a5"/><rect x="96" y="54" width="28" height="31" rx="2" fill="{door}"/><rect x="60" y="52" width="24" height="19" rx="2" fill="{'#344763' if night else '#f7edaa'}"/><rect x="136" y="52" width="24" height="19" rx="2" fill="{'#344763' if night else '#f7edaa'}"/><text x="110" y="39" text-anchor="middle" font-size="11" fill="white">ESCUELA</text><text x="186" y="29" font-size="24">{deco}</text><text x="110" y="75" text-anchor="middle" font-size="14">{'🔒' if night else '✦'}</text></svg>'''
+if mode=='classe':
+ image=base64.b64encode((P/'classroom.png').read_bytes()).decode()
+ svg=f'<img src="data:image/png;base64,{image}" style="width:min(360px,35vw);border-radius:14px" alt="Salle de classe">'
 st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
 if mode!='classe':st.caption('Prochaine classe : '+(nxt.strftime('%d/%m/%Y à 08h00') if nxt else 'calendrier à actualiser') if t.hour>=18 or closed(t.date(),s['leaves']) else 'Classe aujourd’hui à 08h00')
 choices=['Mon école','Révisions','Devoirs','Carnet','Calendrier']
-page=st.radio('Navigation',choices,horizontal=True,label_visibility='collapsed')
+page=st.segmented_control('Navigation',choices,default='Mon école',label_visibility='collapsed',key='nav') or 'Mon école'
+c1,c2,c3,c4=st.columns(4)
+c1.metric('Niveau CECRL',LESSONS[min(s['index'],len(LESSONS)-1)]['niveau'])
+c2.metric('Chapitres validés',f"{s['index']}/{len(LESSONS)}")
+c3.metric('Étoiles',s['stars'])
+c4.metric('Notes enregistrées',len(s['notes']))
 l=LESSONS[min(s['index'],len(LESSONS)-1)]; lid=l['id']; stage=s['stage']; stages=['Découvrir','Comprendre','Appliquer','Consolider','Contrôle']
 def render_questions(qs,key,action='Enregistrer',draft=True):
  answers={};old=s['drafts'].get(key,{})
@@ -66,6 +80,8 @@ def show_results(rs):
   with st.expander(('✅ ' if r['ok'] else '❌ ')+r['q']['prompt'],expanded=not r['ok']):
    st.write('Ta réponse :',r['answer'] or '—');st.write('Réponse attendue :', ' / '.join(r['q']['answers']));st.caption(r['q']['explanation'])
 def course(l,stage):
+ if l['id']=='a1-01':
+  title,body=FIRST[stage];st.subheader(title);st.markdown(body)
  if stage in (0,1,2,3):
   st.write(l['objectif'])
   if stage in (0,1):
@@ -74,15 +90,25 @@ def course(l,stage):
    st.subheader('Vocabulaire essentiel');st.table([{'Espagnol':a,'Français':b} for a,b in l['vocabulaire']])
   if stage in (1,2,3):
    st.subheader('Expressions en contexte');st.table([{'Espagnol':a,'Français':b} for a,b in l['expressions']])
-  if stage in (1,2):
-   # Leçons de référence aux temps appropriés, sans révéler des niveaux futurs.
-   idxs=[0] if l['niveau']=='A1' else [0,1,2,3]
-   with st.expander('Conjugaison · règles et tableaux',expanded=stage==1):
-    ti=st.selectbox('Temps',idxs,format_func=lambda x:TENSES[x]);
-    for heading,body in zip(['Emploi','Formation','Exceptions et pièges','Exemples commentés'],TENSE_NOTES[ti]):st.markdown('**'+heading+'**');st.write(body)
-    verbs=st.multiselect('Comparer les verbes',list(VERBS),default=['hablar','comer','vivir','ser','ir','tener']);st.table([{'Personne':p,**{v:VERBS[v][ti+2][i] for v in verbs}} for i,p in enumerate(PRONOUNS)])
+  if l['id'] in MODULES:
+   m=MODULES[l['id']]
+   st.subheader(m['title'])
+   for heading,body in [('Quand utiliser cette forme ?',m['use']),('Comment la construire ?',m['form']),('Exceptions et erreurs fréquentes',m['trap'])]:
+    st.markdown('**'+heading+'**');st.write(body)
+   if m['models']:
+    st.table([{'Personne':p,**{v:fs[i] for v,fs in m['models'].items()}} for i,p in enumerate(PRONOUNS)])
+   for ex in m['examples']:st.write(ex)
+   if l['id']=='a2-03':
+    with st.expander('Approfondir le passé simple'):
+     for title,body in PAST:st.markdown('**'+title+'**');st.write(body)
+   if l['id']=='a2-06':
+    st.table([{'Personne':p,'Hablar +':a,'Hablar −':'no '+b} for p,a,b in zip(['tú','usted','nosotros','vosotros','ustedes'],'habla hable hablemos hablad hablen'.split(),'hables hable hablemos habléis hablen'.split())])
+   st.caption('Méthode : repère le contexte, identifie la personne, écris la forme, puis vérifie accents et irrégularités.')
 if page=='Mon école':
- if mode!='classe':st.info('La classe est fermée. Les révisions des notions étudiées restent disponibles.');st.stop()
+ if mode!='classe':
+  st.info('La classe est fermée. Les révisions des notions étudiées restent disponibles.')
+  if mode=='devoirs':st.caption('Les devoirs du soir sont accessibles dans leur onglet jusqu’à 22h.')
+  st.stop()
  if s['index']>=len(LESSONS):st.success('Catalogue terminé.');st.stop()
  st.subheader(f'{l["niveau"]} · {l["titre"]}');st.caption(f'Chapitre {s["index"]+1}/{len(LESSONS)} · séance {stage+1}/5 : {stages[stage]}');st.progress(stage/5)
  if s['last_day']==today:st.success('Séance du jour terminée. Reviens au prochain jour de classe.');st.stop()
@@ -91,6 +117,8 @@ if page=='Mon école':
   if state_now()=='classe':s['studied'].append(lid);commit()
  if lid not in s['studied']:st.stop()
  key=f'cours_{lid}_{stage}_{today}';qs=draw(BANK[lid],20 if stage==4 else 6,key)
+ if lid in MODULES:
+  targeted=[q for q in BANK[lid] if '-conj-' in q['id'] or '-imp-' in q['id']]; selected=draw(targeted,10 if stage==4 else 3,key);qs=selected+draw([q for q in BANK[lid] if q not in selected],(20 if stage==4 else 6)-len(selected),key)
  a=render_questions(qs,key,'Valider la séance')
  if a is not None and state_now()=='classe':
   rs=grade(qs,a);score=20*sum(r['ok'] for r in rs)/len(rs);s['errors'] += [r['q']['id'] for r in rs if not r['ok']];s['drafts'].pop(key,None)
