@@ -1,456 +1,137 @@
-"""Mi Español V6 — cours enrichis et contrôles /20 avec remédiation."""
-import csv, io, json, random, time
-from datetime import date,datetime,timedelta
-import pandas as pd
-import requests
 import streamlit as st
-import moteur as m
-import pedagogie as ped
-import extension as ext
-import conjugaison_parcours as cp
-import coach_quotidien as cq
-import planning_adaptatif as pa
-import parcours_v10 as pv
-
-st.set_page_config(page_title='Mi Español · Coach adaptatif',page_icon='🇪🇸',layout='wide')
-
-def verifier_acces():
-    if st.session_state.get("acces_autorise", False):
-        return
-
-    st.title("🇪🇸 Mi Español")
-    st.subheader("Accès privé")
-
-    mot_de_passe = st.text_input(
-        "Mot de passe",
-        type="password"
-    )
-
-    if st.button("Se connecter"):
-        if mot_de_passe == st.secrets["APP_PASSWORD"]:
-            st.session_state["acces_autorise"] = True
-            st.rerun()
-        else:
-            st.error("Mot de passe incorrect")
-
-    st.stop()
-
-
-verifier_acces()
-m.init()
-ped.init()
-st.markdown('''<style>.block-container{max-width:1280px;padding-top:1.3rem}.hero{padding:1.5rem;border-radius:18px;background:linear-gradient(120deg,#84212c,#df5c45);color:white}.hero h1,.hero p{color:white}.small{opacity:.8}</style>''',unsafe_allow_html=True)
-
-def title(t,sub=None):
-    st.title(t)
-    if sub:st.caption(sub)
-
-def question_session(prefix,questions,typ,niveau,lecon_id=None):
-    key=f'{prefix}_questions'
-    if key not in st.session_state:st.session_state[key]=questions;st.session_state[prefix+'_start']=time.monotonic()
-    qs=st.session_state[key]
-    if not qs:st.info('Pas encore assez de questions pour cette sélection.');return
-    if typ=='Exercice' and len(qs)<20:st.warning(f'Seulement {len(qs)} questions disponibles : 20 sont nécessaires pour valider ce thème.')
-    # En révision, conserver la correction précédente pendant que le nouveau lot apparaît.
-    if typ=='Révision' and prefix+'_previous' in st.session_state:
-        previous=st.session_state[prefix+'_previous']
-        st.success(f"Révision précédente : {previous['score']} / {len(previous['qs'])} — enregistrée")
-        with st.expander('Voir la correction du tirage précédent',expanded=previous['score']<len(previous['qs'])):
-            for old_q in previous['qs']:
-                correct=previous['answers'].get(old_q['id'])==old_q['bonne']
-                st.write(('✅ ' if correct else '❌ ')+old_q['enonce'])
-                st.write('Ta réponse :',previous['answers'].get(old_q['id']) or 'Aucune')
-                st.write('Bonne réponse :',old_q['bonne'])
-                if old_q.get('explication'):st.caption(old_q['explication'])
-    with st.form(prefix+'_form'):
-        answers={}
-        for i,q in enumerate(qs):
-            answers[q['id']]=st.radio(f"{i+1}. {q['enonce']}",q['options'],index=None,key=prefix+'_'+q['id'])
-        submitted=st.form_submit_button('Corriger et enregistrer',type='primary')
-    if submitted and st.session_state.get(prefix+'_result',{}).get('qs')!=qs:
-        elapsed=int(time.monotonic()-st.session_state[prefix+'_start'])
-        tid,score=m.enregistrer_test(typ,niveau,lecon_id,qs,answers,elapsed)
-        st.session_state[prefix+'_result']={'id':tid,'score':score,'qs':qs,'answers':answers}
-        if typ=='Révision':
-            st.session_state[prefix+'_previous']=st.session_state.pop(prefix+'_result')
-            # Favoriser les notions ratées, puis des questions différentes du lot précédent.
-            erreurs=list(dict.fromkeys(q['competence'] for q in qs if answers.get(q['id'])!=q['bonne']))
-            anciens={q['id'] for q in qs}
-            pool=m.banque(niveau,limite=10000,mode='aleatoire')
-            if erreurs:
-                nouveaux=m.banque_ciblee(niveau,erreurs,len(qs),anciens)
-            else:
-                nouveaux=[q for q in pool if q['id'] not in anciens][:len(qs)]
-            # Compléter si le catalogue ne contient pas assez de questions inédites.
-            deja={q['id'] for q in nouveaux}
-            nouveaux += [q for q in pool if q['id'] not in deja][:max(0,len(qs)-len(nouveaux))]
-            for q in qs:st.session_state.pop(prefix+'_'+q['id'],None)
-            st.session_state[key]=nouveaux[:len(qs)]
-            st.session_state[prefix+'_start']=time.monotonic()
-            st.rerun()
-    result=st.session_state.get(prefix+'_result')
-    if result and result['qs']==qs:
-        st.success(f"Résultat : {result['score']} / {len(qs)} — enregistré dans le suivi")
-        for q in qs:
-            with st.expander(('✅ ' if result['answers'].get(q['id'])==q['bonne'] else '❌ ')+q['enonce']):
-                st.write('Ta réponse :',result['answers'].get(q['id']) or 'Aucune')
-                st.write('Bonne réponse :',q['bonne']);st.caption(q.get('explication') or '')
-    if typ!='Révision' and st.button('🔄 Nouveau tirage de questions',key=prefix+'_new'):
-        for q in qs:st.session_state.pop(prefix+'_'+q['id'],None)
-        st.session_state.pop(prefix+'_result',None)
-        st.session_state[key]=m.banque(niveau,lecon_id,len(qs))
-        st.session_state[prefix+'_start']=time.monotonic();st.rerun()
-
-def accueil():
-    st.markdown('<div class="hero"><h1>🇪🇸 ¡Hola! Mi Español</h1><p>Ton parcours personnalisé : apprendre, pratiquer, réviser et mesurer tes progrès.</p></div>',unsafe_allow_html=True)
-    stats=m.statistiques();lvl=m.niveau_estime();a,b,c,d=st.columns(4)
-    a.metric('Niveau estimé',lvl);b.metric('Étude aujourd’hui',f"{stats['minutes']:.0f} min");c.metric('Quiz du jour',stats['tests']);d.metric('XP total',stats['xp'])
-    objectif=m.objectif();st.progress(min(1,stats['minutes']/objectif),text=f"Objectif quotidien : {stats['minutes']:.0f} / {objectif} minutes")
-    st.subheader('🎯 Ton programme du jour')
-    due=[x for x in m.revisions() if x['prochaine_revision'] and x['prochaine_revision']<=date.today().isoformat()]
-    if due:
-        st.warning(f'{len(due)} compétence(s) à revoir aujourd’hui')
-        for r in due[:5]:st.write(f"• **{r['nom']}** ({r['niveau']}) — maîtrise estimée {r['maitrise']:.0%}")
-    else:st.info('Aucune révision échue. Découvre une leçon ou lance un contrôle diagnostique.')
-    st.write('📘 15 min de cours · 🧠 10 min de révision · 📝 10 min de contrôle · 💬 5 min de conversation')
-    st.caption('Les durées proposées sont indicatives. Enregistre ton temps actif dans chaque activité.')
-    st.subheader('📅 Activité des 14 derniers jours')
-    df=pd.DataFrame(m.rows('SELECT date,ROUND(SUM(minutes),1) minutes FROM sessions GROUP BY date ORDER BY date DESC LIMIT 14'))
-    if not df.empty:st.bar_chart(df.sort_values('date').set_index('date')['minutes'])
-    else:st.info('Ton activité apparaîtra après la première session.')
-
-def cours():
-    title('📚 Cours structurés','Cours organisés par niveau A1 à C2 et par thème, avec révisions et évaluations.')
-    n=st.selectbox('Niveau',m.NIVEAUX,key='cours_n')
-    lecons=m.COURS[n];ids=[x['id'] for x in lecons]
-    cle='cours_dernier_'+n
-    # La sélection de leçon est stockée dans SQLite : changer de page,
-    # rafraîchir le navigateur ou redémarrer ne fait pas perdre la position.
-    if st.session_state.get('cours_n_precedent')!=n:
-        st.session_state['cours_n_precedent']=n
-    selection_sauvee=m.preference(cle)
-    if selection_sauvee not in ids:
-        en_cours=m.rows("SELECT id FROM lecons WHERE niveau=? AND statut='en cours' ORDER BY debut DESC LIMIT 1",(n,))
-        selection_sauvee=en_cours[0]['id'] if en_cours else next((i for i in ids if not any(r['id']==i for r in m.rows("SELECT id FROM lecons WHERE niveau=? AND statut='terminé'",(n,)))),ids[0])
-        m.definir_preference(cle,selection_sauvee)
-    widget_cle='cours_select_'+n
-    # Appliquer la navigation différée avant l'instanciation du selectbox.
-    attente_cle='cours_selection_attente_'+n
-    if attente_cle in st.session_state:
-        selection_attente=st.session_state.pop(attente_cle)
-        if selection_attente in ids:
-            st.session_state[widget_cle]=selection_attente
-    if widget_cle not in st.session_state or st.session_state[widget_cle] not in ids:
-        st.session_state[widget_cle]=selection_sauvee
-    # Si la page a été quittée puis rechargée, Streamlit peut supprimer
-    # la clé du widget ; la préférence SQLite reste la source de vérité.
-    def sauver_choix():
-        m.definir_preference(cle,st.session_state[widget_cle])
-    selection=st.selectbox('Leçon',ids,format_func=lambda i:next(x['titre'] for x in lecons if x['id']==i),key=widget_cle,on_change=sauver_choix)
-    st.caption('La leçon sélectionnée est mémorisée automatiquement, même sans enregistrer ta séance.')
-    l=lecons[ids.index(selection)]
-    st.caption(f'Leçon {ids.index(selection)+1} sur {len(ids)} · Niveau {n}')
-    st.header(l['titre']);st.info(l['objectif'])
-    for titre_g,ex in l['grammaire']:
-        with st.expander(titre_g,expanded=True):st.write(ex)
-    st.subheader('Vocabulaire');st.dataframe(pd.DataFrame(l['vocabulaire'],columns=['Espagnol','Français']),hide_index=True)
-    st.subheader('Expressions');st.dataframe(pd.DataFrame(l['expressions'],columns=['Espagnol','Français']),hide_index=True)
-    st.subheader('Exemples')
-    for es,fr in l['exemples']:st.write(f'**{es}** — {fr}')
-    with st.form('etude_'+l['id']):
-        mins=st.number_input('Temps actif consacré à cette leçon (minutes)',min_value=1,max_value=240,value=15)
-        done=st.checkbox('J’ai terminé la leçon')
-        if st.form_submit_button('💾 Enregistrer ma séance'):
-            m.enregistrer_session('Cours',mins,n,l['id'])
-            if done:m.terminer_lecon(l['id'])
-            st.session_state['cours_message']=f'Séance enregistrée : {l["titre"]}.'
-            if done:
-                pos=ids.index(l['id'])
-                if pos+1<len(ids):
-                    m.definir_preference(cle,ids[pos+1])
-                    st.session_state['cours_selection_attente_'+n]=ids[pos+1]
-                    st.session_state['cours_message']+=' Passage automatique à la leçon suivante.'
-                else:
-                    st.session_state['cours_message']+=' Toutes les leçons de ce niveau ont été parcourues.'
-            st.rerun()
-    if st.session_state.pop('cours_message',None):
-        st.success('Séance enregistrée. Continue avec la leçon affichée.')
-    st.subheader('📝 Quiz de la leçon')
-    prefix='coursquiz_'+l['id']
-    question_session(prefix,m.banque(n,l['id'],20),'Exercice',n,l['id'])
-
-def controle():
-    title('🧪 Contrôle noté sur 20', '20 questions distinctes · 1 point par réponse correcte · correction détaillée et exercices ciblés.')
-    n=m.preference('niveau_suivi','A1')
-    lecon=pv.theme(n)
-    st.info(f'📅 Planning hebdomadaire : {lecon["titre"] if lecon else "Aucun thème"}')
-    mode=st.radio('Sélection des questions',['Adaptatif','Aléatoire'],horizontal=True,key='controle_mode')
-    prefix=f'controle20_{n}_{mode}_{lecon["id"] if lecon else "vide"}'
-    if st.session_state.get('controle_active_prefix')!=prefix:
-        st.session_state['controle_active_prefix']=prefix
-        st.session_state.pop(prefix+'_questions',None)
-        st.session_state.pop(prefix+'_result',None)
-    if prefix+'_questions' not in st.session_state:
-        st.session_state[prefix+'_questions']=m.banque(n,lecon['id'] if lecon else None,limite=20,mode='adaptatif' if mode=='Adaptatif' else 'aleatoire')
-        st.session_state[prefix+'_start']=time.monotonic()
-    qs=st.session_state[prefix+'_questions']
-    if len(qs)<20:
-        st.warning(f'Seulement {len(qs)} questions disponibles pour {n}. Le contrôle /20 exige 20 questions : enrichis la banque.');return
-    result=st.session_state.get(prefix+'_result')
-    if not result:
-        with st.form(prefix+'_form'):
-            answers={}
-            for i,q in enumerate(qs):
-                answers[q['id']]=st.radio(f'{i+1}/20 — {q["enonce"]}',q['options'],index=None,key=prefix+'_'+q['id'])
-            submit=st.form_submit_button('Terminer et noter mon contrôle /20',type='primary')
-        if submit:
-            if any(v is None for v in answers.values()):
-                st.warning('Réponds aux 20 questions avant de rendre le contrôle.')
-            else:
-                elapsed=int(time.monotonic()-st.session_state[prefix+'_start'])
-                tid,score=m.enregistrer_test('Contrôle',n,None,qs,answers,elapsed)
-                st.session_state[prefix+'_result']={'id':tid,'score':score,'qs':qs,'answers':answers}
-                st.rerun()
-    else:
-        score=result['score']
-        st.metric('Note du contrôle',f'{score}/20',f'{score*5}% de réussite')
-        st.progress(score/20)
-        st.subheader('Correction détaillée des 20 questions')
-        erreurs=[]
-        for i,q in enumerate(qs,1):
-            ok=result['answers'][q['id']]==q['bonne']
-            if not ok:erreurs.append(q)
-            with st.expander(f'{"✅" if ok else "❌"} Question {i} — {q["enonce"]}',expanded=not ok):
-                st.write('**Ta réponse :**',result['answers'][q['id']])
-                st.write('**Bonne réponse :**',q['bonne'])
-                st.info(q.get('explication') or 'Revois la leçon associée à cette compétence.')
-                st.caption('Compétence : '+m.nom_competence(q['competence']))
-        st.subheader('🎯 Exercices ciblés sur tes faiblesses')
-        if erreurs:
-            st.write(f'{len(erreurs)} erreur(s) : les exercices de remédiation privilégient les compétences correspondantes.')
-            codes=list(dict.fromkeys(q['competence'] for q in erreurs))
-            token=f'{prefix}_remed'
-            if st.button('Générer 10 nouvelles questions ciblées',key=token+'_go',type='primary'):
-                st.session_state[token+'_questions']=m.banque_ciblee(n,codes,10,{q['id'] for q in qs})
-                st.session_state.pop(token+'_result',None)
-                st.session_state[token+'_start']=time.monotonic()
-                st.rerun()
-            if token+'_questions' in st.session_state:
-                st.caption('Questions différentes du contrôle initial quand le catalogue le permet. Les compétences en erreur sont prioritaires.')
-                question_session(token,st.session_state[token+'_questions'],'Remédiation',n)
-        else:
-            st.success('20/20 ! Aucune faiblesse détectée dans ce contrôle. Essaie un nouveau tirage.')
-        st.info('Un nouveau contrôle est prêt : lance-le après avoir consulté la correction.')
-        if st.button('▶ Passer automatiquement au nouveau contrôle',key=prefix+'_new',type='primary'):
-            for q in qs:st.session_state.pop(prefix+'_'+q['id'],None)
-            st.session_state.pop(prefix+'_result',None)
-            st.session_state[prefix+'_questions']=m.banque(n,lecon['id'] if lecon else None,limite=20,mode='adaptatif' if mode=='Adaptatif' else 'aleatoire')
-            st.session_state[prefix+'_start']=time.monotonic()
-            st.rerun()
-
-def revisions():
-    title('🧠 Révisions évolutives','20 phrases à traduire, en lien avec le planning hebdomadaire.')
-    n=m.preference('niveau_suivi','A1')
-    lecon=pv.theme(n)
-    valides,total=pv.progression(n)
-    st.progress(valides/max(1,total),text=f'Progression {n} : {valides}/{total} thèmes validés ({valides/max(1,total):.0%})')
-    if not lecon:return
-    st.info(f'📅 Thème prioritaire : {lecon["titre"]}')
-    import pedagogie as ped
-    cle=f'revision_phrases_{n}_{lecon["id"]}'
-    if cle not in st.session_state:st.session_state[cle]=ped.exercices(n,20,lecon=lecon)
-    previous=st.session_state.pop(cle+'_correction',None)
-    if previous:
-        st.metric('Dernière révision',f'{previous[0]}/20')
-        with st.expander('Voir les corrections',expanded=True):
-            for fr,es,reponse,ok in previous[1]:st.write(('✅' if ok else '❌')+f' {fr} — {reponse or "(vide)"} → **{es}**')
-    qs=st.session_state[cle]
-    if len(qs)<20:
-        st.warning(f'Seulement {len(qs)} phrases différentes disponibles pour ce thème : la note sur 20 est désactivée tant que le contenu n’est pas enrichi.')
-    with st.form(cle+'_form'):
-        reponses=[st.text_input(f'{i+1}. Traduis en espagnol : {fr}',key=f'{cle}_{st.session_state.get(cle+"_tour",0)}_{i}') for i,(fr,es) in enumerate(qs)]
-        submit=st.form_submit_button('Corriger et enregistrer',type='primary')
-    if submit:
-        if len(qs)<20 or any(not x.strip() for x in reponses):st.warning('Il faut 20 phrases disponibles et toutes les réponses pour noter la révision.')
-        else:
-            details=[]
-            for (fr,es),rep in zip(qs,reponses):
-                ok=ped.production(n,'Révision',fr,rep,es)
-                details.append((fr,es,rep,ok))
-            score=sum(x[3] for x in details)
-            st.session_state[cle+'_correction']=(score,details)
-            st.session_state[cle]=ped.exercices(n,20,exclure=qs,lecon=lecon)
-            st.session_state[cle+'_tour']=st.session_state.get(cle+'_tour',0)+1
-            st.rerun()
-
-
-def dashboard():
-    title('📊 Tableau de bord quotidien')
-    v=st.number_input('Objectif quotidien (minutes)',min_value=5,max_value=240,value=m.objectif(),step=5)
-    if st.button('Enregistrer objectif'):m.definir_objectif(v);st.success('Objectif enregistré')
-    ss=pd.DataFrame(m.rows('SELECT date,type,ROUND(SUM(minutes),1) minutes,COUNT(*) sessions FROM sessions GROUP BY date,type ORDER BY date'))
-    tests=pd.DataFrame(m.rows('SELECT substr(date,1,10) jour,type,COUNT(*) tentatives,SUM(score) bonnes,SUM(total) questions FROM tentatives GROUP BY substr(date,1,10),type ORDER BY jour'))
-    if not ss.empty:
-        st.subheader('Temps par jour et activité');st.bar_chart(ss.pivot_table(index='date',columns='type',values='minutes',aggfunc='sum',fill_value=0))
-        st.dataframe(ss.sort_values('date',ascending=False),hide_index=True)
-    else:st.info('Aucune séance enregistrée.')
-    if not tests.empty:
-        tests['réussite (%)']=(100*tests['bonnes']/tests['questions']).round(1)
-        st.subheader('Contrôles et exercices par jour');st.dataframe(tests.sort_values('jour',ascending=False),hide_index=True)
-    st.subheader('Cours suivis');lecons=pd.DataFrame(m.rows('SELECT niveau,titre,statut,visites,debut,fin FROM lecons ORDER BY niveau,id'))
-    st.dataframe(lecons,hide_index=True)
-    st.subheader('Points faibles');weak=pd.DataFrame(m.erreurs(st.session_state.get('sidebar_niveau', 'A1')))
-    if not weak.empty:st.dataframe(weak,hide_index=True)
-    st.subheader('Progression par niveau')
-    hist=pd.DataFrame(m.rows('SELECT * FROM progression_jour ORDER BY date'))
-    if not hist.empty:st.line_chart(hist.pivot(index='date',columns='niveau',values='score'))
-    st.caption('Maîtrise : estimation heuristique issue des réponses, non équivalente à une certification CECRL.')
-
-def axe():
-    title('📈 Axe de progression — cours, contrôles, quiz et révisions')
-    n=st.selectbox('Niveau à analyser',m.NIVEAUX,key='axe_n')
-    p=m.progression_globale(n)
-    st.metric('Progression globale du niveau',f"{p['pourcentage']:.1f} %")
-    st.progress(min(1,p['pourcentage']/100))
-    cols=st.columns(4)
-    for col,label,cle in zip(cols,['Leçons terminées','Quiz','Contrôles /20','Révisions'],['cours','quiz','controles','revisions']):
-        col.metric(label,f"{p[cle]:.0f} %")
-    st.caption(f"{p['lecons_terminees']} leçons terminées sur {p['lecons_total']} · {p['nb_quiz']} quiz · {p['nb_controles']} contrôles · {p['nb_revisions']} révisions")
-    st.info('Calcul : 35 % leçons terminées + 20 % quiz + 30 % contrôles + 15 % révisions/remédiations. Une activité non pratiquée compte pour 0 %.')
-    hist=pd.DataFrame(m.rows('SELECT date,score,confiance FROM progression_jour WHERE niveau=? ORDER BY date',(n,)))
-    if not hist.empty:
-        st.subheader('Évolution du score global')
-        st.line_chart(hist.set_index('date')['score']*100)
-    proj=m.projection_globale(n)
-    if proj and proj.get('atteint'):st.success('Objectif interne de 80 % déjà atteint pour ce niveau.')
-    elif proj:st.info(f"Date estimée pour 80 % : {proj['centre']} (fourchette indicative : {proj['debut']} à {proj['fin']}).")
-    else:st.info('Date non calculable pour le moment : il faut au moins 7 jours de suivi, des données suffisantes et une progression positive.')
-    st.warning('Pourcentage et projection internes : ils ne constituent pas une évaluation ou certification officielle CECRL.')
-
-def historique():
-    title('🗂️ Historique et export')
-    t=pd.DataFrame(m.rows('SELECT * FROM tentatives ORDER BY date DESC'))
-    s=pd.DataFrame(m.rows('SELECT * FROM sessions ORDER BY debut DESC'))
-    st.subheader('Contrôles et quiz');st.dataframe(t,hide_index=True)
-    st.subheader('Séances');st.dataframe(s,hide_index=True)
-    if not t.empty:st.download_button('⬇️ Exporter les quiz CSV',t.to_csv(index=False).encode('utf-8-sig'),'quiz.csv','text/csv')
-    if not s.empty:st.download_button('⬇️ Exporter les séances CSV',s.to_csv(index=False).encode('utf-8-sig'),'sessions.csv','text/csv')
-
-def lexique():
-    title('📖 Lexique thématique')
-    df=pd.DataFrame(m.LEXIQUE);n=st.selectbox('Niveau',['Tous']+m.NIVEAUX);themes=['Tous']+sorted(df.theme.unique());theme=st.selectbox('Thème',themes);search=st.text_input('Rechercher en espagnol ou français')
-    if n!='Tous':df=df[df.niveau==n]
-    if theme!='Tous':df=df[df.theme==theme]
-    if search:df=df[df.apply(lambda r:search.casefold() in ' '.join(map(str,r.values)).casefold(),axis=1)]
-    st.dataframe(df,hide_index=True)
-
-def coach():
-    import coach_parcours
-    coach_parcours.page()
-
-def defis():
-    title('🏆 Défis et récompenses', 'Des badges progressifs qui évoluent avec ta pratique, jour après jour.')
-    from datetime import timedelta
-    from math import ceil
-    aujourd_hui=date.today()
-    jours=m.rows("""SELECT date, ROUND(SUM(minutes),1) minutes FROM sessions
-        GROUP BY date ORDER BY date""")
-    tests=m.rows("""SELECT substr(date,1,10) jour, COUNT(*) n,
-        SUM(score) reussites, SUM(total) questions FROM tentatives
-        GROUP BY substr(date,1,10) ORDER BY jour""")
-    activites={r['date']:float(r['minutes']) for r in jours}
-    quiz_par_jour={r['jour']:int(r['n']) for r in tests}
-    toutes_dates=sorted(set(activites)|set(quiz_par_jour))
-    jours_actifs={d for d in toutes_dates if activites.get(d,0)>0 or quiz_par_jour.get(d,0)>0}
-    total_minutes=sum(activites.values())
-    total_quiz=sum(quiz_par_jour.values())
-    xp=m.statistiques()['xp']
-    serie=0
-    courant=aujourd_hui
-    if courant.isoformat() not in jours_actifs:courant-=timedelta(days=1)
-    while courant.isoformat() in jours_actifs:
-        serie+=1
-        courant-=timedelta(days=1)
-    c1,c2,c3,c4=st.columns(4)
-    c1.metric('XP total',xp)
-    c2.metric('Jours actifs',len(jours_actifs))
-    c3.metric('Série actuelle',f'{serie} jour(s)')
-    c4.metric('Minutes cumulées',f'{total_minutes:.0f}')
-
-    st.subheader('📈 Axe de progression quotidien')
-    if toutes_dates:
-        cumul_minutes=0.0
-        cumul_quiz=0
-        cumul_jours=0
-        evolution=[]
-        for jour in toutes_dates:
-            cumul_minutes+=activites.get(jour,0)
-            cumul_quiz+=quiz_par_jour.get(jour,0)
-            if jour in jours_actifs:cumul_jours+=1
-            evolution.append({'Date':jour,'Minutes cumulées':round(cumul_minutes,1),
-                              'Quiz cumulés':cumul_quiz,'Jours actifs cumulés':cumul_jours})
-        graphique=pd.DataFrame(evolution).set_index('Date')
-        mesure=st.selectbox('Afficher la progression de',graphique.columns.tolist(),key='badges_axe_mesure')
-        st.line_chart(graphique[[mesure]])
-    else:
-        st.info('Ton axe apparaîtra après ta première activité enregistrée.')
-
-    st.subheader('🎖️ Badges à paliers')
-    categories=[
-        ('📅 Régularité','jours',len(jours_actifs),[1,3,7,14,30,60,100],'jours actifs'),
-        ('📚 Temps étudié','minutes',total_minutes,[15,60,180,600,1200,3000,6000],'minutes'),
-        ('🧠 Quiz et contrôles','quiz',total_quiz,[1,5,10,25,50,100,200],'évaluations'),
-        ('⭐ Expérience','xp',xp,[100,500,1000,2500,5000,10000,25000],'XP'),
-        ('🔥 Série quotidienne','serie',serie,[2,3,7,14,30,60,100],'jours consécutifs'),
-    ]
-    for titre,code,valeur,paliers,unite in categories:
-        atteints=[v for v in paliers if valeur>=v]
-        prochain=next((v for v in paliers if valeur<v),None)
-        if prochain is None:
-            st.write(f'**{titre} — tous les paliers atteints !**')
-            st.progress(1.0)
-        else:
-            precedent=atteints[-1] if atteints else 0
-            st.write(f'**{titre}** · {valeur:g} {unite} · prochain badge : {prochain:g}')
-            st.progress(min(1.0,max(0.0,(valeur-precedent)/(prochain-precedent))))
-            st.caption(f'Encore {max(0,ceil(prochain-valeur))} {unite} pour le prochain palier.')
-        if atteints:
-            st.caption('Paliers obtenus : '+', '.join(str(v) for v in atteints))
-        # La date du premier franchissement est enregistrée une seule fois.
-        for palier in atteints:
-            cle=f'badge_{code}_{palier}'
-            with m.connexion() as conn:
-                conn.execute('INSERT OR IGNORE INTO recompenses(code,date) VALUES (?,?)',
-                             (cle,aujourd_hui.isoformat()))
-    st.caption('Les dates des badges déjà acquis sont enregistrées à partir de cette mise à jour ; '
-               'les anciennes dates de déblocage ne peuvent pas être reconstituées avec certitude. '
-               'Les badges récompensent la régularité, sans certifier un niveau CECRL.')
-
-pages={'📅 Planning de la semaine':pa.page,'🎯 Programme du jour':ext.programme,'🗺️ Parcours CECRL':ext.parcours,'✍️ Expression écrite':ext.expression,'🎧 Écoute et oral':ext.oral,'📚 Cours':cours,'🧪 Contrôles':controle,'🧠 Révisions':revisions,'🗂️ Historique':historique,'📖 Lexique':lexique,'📗 Verbes et conjugaisons':cp.page,'🤖 Coach IA':coach,'🏆 Défis':defis}
-with st.sidebar:
-    st.title('🇪🇸 Mi Español V8')
-    niveau_suivi=st.selectbox('Niveau suivi',m.NIVEAUX,index=m.NIVEAUX.index(m.preference('niveau_suivi','A1')) if m.preference('niveau_suivi','A1') in m.NIVEAUX else 0,key='sidebar_niveau')
-    if m.preference('niveau_suivi')!=niveau_suivi:m.definir_preference('niveau_suivi',niveau_suivi)
-    p=m.progression_globale(niveau_suivi)
-    st.metric('Progression totale du niveau',f"{p['pourcentage']:.1f} %")
-    st.progress(min(1,p['pourcentage']/100))
-    st.caption('Leçons 35 % · quiz 20 % · contrôles 30 % · révisions 15 %')
-    projection=m.projection_globale(niveau_suivi)
-    prochain=m.NIVEAUX[m.NIVEAUX.index(niveau_suivi)+1] if niveau_suivi!=m.NIVEAUX[-1] else None
-    if prochain:
-        st.markdown(f'**Objectif : accéder à {prochain}**')
-        if all(x['valide'] for x in m.themes_valides(niveau_suivi)):
-            st.success('Tous les thèmes validés à 98 % : niveau suivant débloqué')
-        else:
-            st.caption('Niveau suivant verrouillé : termine chaque thème et réussis son quiz à 98 % minimum')
-        if projection and projection.get('atteint'):
-            st.success('Progression indicative atteinte (validation des thèmes : 98 %)')
-        elif projection:
-            st.info('Date estimée : '+projection['centre'])
-        else:
-            st.caption('Date estimée : en attente de 7 jours de progression mesurable')
-    else:st.caption('C2 : dernier niveau du parcours')
-    st.divider()
-    page=st.radio('Navigation',list(pages))
-    st.caption('Estimations internes, non certificatives · SQLite local')
-pages[page]()
+import hmac, copy, html
+from datetime import date, datetime, timedelta
+from school import *
+import storage
+st.set_page_config(page_title='Mi Español · Mon école',page_icon='🇪🇸',layout='wide')
+st.markdown('''<style>.block-container{max-width:1080px;padding-top:1.5rem}.hero{background:linear-gradient(115deg,#713c96,#c26c88);color:white;padding:22px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:15px}.hero h1{font-size:1.8rem;color:white;margin:0}.hero p{margin:8px 0}.scene{font-size:2rem;text-align:center;background:#ffffff25;border-radius:14px;padding:12px;min-width:120px}.scene small{display:block;font-size:.8rem}@media(max-width:600px){.hero h1{font-size:1.3rem}.scene{min-width:70px;font-size:1.4rem}}</style>''',unsafe_allow_html=True)
+if not st.session_state.get('auth'):
+ st.title('🇪🇸 Mi Español · Accès privé')
+ p=st.text_input('Mot de passe',type='password')
+ if st.button('Entrer'):
+  if hmac.compare_digest(p,str(st.secrets['APP_PASSWORD'])):st.session_state.auth=True;st.rerun()
+  else:st.error('Mot de passe incorrect.')
+ st.stop()
+try:s,rev=storage.load()
+except Exception:
+ st.error('Connexion Supabase indisponible. Vérifie les secrets et exécute schema.sql. Aucun nouvel acquis ne sera enregistré tant que la connexion est indisponible.');st.stop()
+def persist():
+ global rev
+ try:rev=storage.save(s,rev);return True
+ except Exception:st.error('Sauvegarde non confirmée. Ne ferme pas la page ; réessaie après avoir vérifié la connexion.');return False
+def commit():
+ if persist():st.rerun()
+def state_now():return phase(now(),s['leaves'])[0]
+t=now(); today=t.date().isoformat(); mode,reason=phase(t,s['leaves']); nxt=next_day(t.date(),s['leaves'])
+# Corrections différées : calculées à la consultation, jamais avant la date de publication.
+def released(h):
+ d=release_day(h['day'],s['leaves']);return d is not None and (t.date()>d or (t.date()==d and t.hour>=8))
+changed=False
+for h in s['homework'].values():
+ if released(h) and not h.get('graded'):
+  results=grade(h['questions'],h['answers']);h['graded']=True;h['results']=results
+  s['notes'].append({'type':'Devoir','date':h['day'],'score':round(20*sum(r['ok'] for r in results)/len(results),2)})
+  s['errors']+= [r['q']['id'] for r in results if not r['ok']];changed=True
+if changed and not persist():st.stop()
+@st.fragment(run_every='30s')
+def clock():
+ live=now(); m,r=phase(live,s['leaves'])
+ st.caption(live.strftime('%d/%m/%Y · %H:%M:%S')+' — Paris')
+ if m!=mode or live.date()!=t.date():st.rerun()
+clock()
+scene='🏫 📚' if mode=='classe' else ('🎄 ❄️' if 'Noël' in reason else '🌙 🏫' if mode=='devoirs' or t.hour>=22 or t.hour<8 else '🔒 🏫')
+if reason=='Week-end':scene='🌳 ☀️'
+if 'Vacances' in reason and 'Noël' not in reason:scene='🏖️ 📚'
+# Illustration SVG locale, intégrée au bandeau, sans service externe.
+night=mode!='classe'; sky='#253955' if night else '#99dcef'; door='#754e43'; deco='🎄' if 'Noël' in reason else '☀️' if mode=='classe' else '🌙' if t.hour>=18 or t.hour<8 else '🔒'
+svg=f'''<svg viewBox="0 0 220 100" width="220" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="220" height="100" rx="12" fill="{sky}"/><rect y="78" width="220" height="22" fill="#8eaa76"/><path d="M40 43L110 8L180 43Z" fill="#b75b63"/><rect x="49" y="43" width="122" height="42" fill="#f2d5a5"/><rect x="96" y="54" width="28" height="31" rx="2" fill="{door}"/><rect x="60" y="52" width="24" height="19" rx="2" fill="{'#344763' if night else '#f7edaa'}"/><rect x="136" y="52" width="24" height="19" rx="2" fill="{'#344763' if night else '#f7edaa'}"/><text x="110" y="39" text-anchor="middle" font-size="11" fill="white">ESCUELA</text><text x="186" y="29" font-size="24">{deco}</text><text x="110" y="75" text-anchor="middle" font-size="14">{'🔒' if night else '✦'}</text></svg>'''
+st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
+if mode!='classe':st.caption('Prochaine classe : '+(nxt.strftime('%d/%m/%Y à 08h00') if nxt else 'calendrier à actualiser') if t.hour>=18 or closed(t.date(),s['leaves']) else 'Classe aujourd’hui à 08h00')
+choices=['Mon école','Révisions','Devoirs','Carnet','Calendrier']
+page=st.radio('Navigation',choices,horizontal=True,label_visibility='collapsed')
+l=LESSONS[min(s['index'],len(LESSONS)-1)]; lid=l['id']; stage=s['stage']; stages=['Découvrir','Comprendre','Appliquer','Consolider','Contrôle']
+def render_questions(qs,key,action='Enregistrer',draft=True):
+ answers={};old=s['drafts'].get(key,{})
+ for i,q in enumerate(qs):
+  k=f'{key}_{q["id"]}'
+  if k not in st.session_state:st.session_state[k]=old.get(q['id']) or (None if q['kind']=='qcm' else '')
+  def change(qid=q['id'],widget=k):
+   s['drafts'].setdefault(key,{})[qid]=st.session_state[widget] or '';persist()
+  if q['kind']=='qcm':a=st.radio(f'{i+1}. {q["prompt"]}',q['options'],index=None,key=k,on_change=change if draft else None)
+  else:a=st.text_input(f'{i+1}. {q["prompt"]}',key=k,on_change=change if draft else None)
+  answers[q['id']]=a or ''
+ return answers if st.button(action,key=key+'_submit',type='primary') else None
+def show_results(rs):
+ for r in rs:
+  with st.expander(('✅ ' if r['ok'] else '❌ ')+r['q']['prompt'],expanded=not r['ok']):
+   st.write('Ta réponse :',r['answer'] or '—');st.write('Réponse attendue :', ' / '.join(r['q']['answers']));st.caption(r['q']['explanation'])
+def course(l,stage):
+ if stage in (0,1,2,3):
+  st.write(l['objectif'])
+  if stage in (0,1):
+   for title,body in l['grammaire']:st.markdown('**'+title+'**');st.write(body)
+  if stage in (0,3):
+   st.subheader('Vocabulaire essentiel');st.table([{'Espagnol':a,'Français':b} for a,b in l['vocabulaire']])
+  if stage in (1,2,3):
+   st.subheader('Expressions en contexte');st.table([{'Espagnol':a,'Français':b} for a,b in l['expressions']])
+  if stage in (1,2):
+   # Leçons de référence aux temps appropriés, sans révéler des niveaux futurs.
+   idxs=[0] if l['niveau']=='A1' else [0,1,2,3]
+   with st.expander('Conjugaison · règles et tableaux',expanded=stage==1):
+    ti=st.selectbox('Temps',idxs,format_func=lambda x:TENSES[x]);
+    for heading,body in zip(['Emploi','Formation','Exceptions et pièges','Exemples commentés'],TENSE_NOTES[ti]):st.markdown('**'+heading+'**');st.write(body)
+    verbs=st.multiselect('Comparer les verbes',list(VERBS),default=['hablar','comer','vivir','ser','ir','tener']);st.table([{'Personne':p,**{v:VERBS[v][ti+2][i] for v in verbs}} for i,p in enumerate(PRONOUNS)])
+if page=='Mon école':
+ if mode!='classe':st.info('La classe est fermée. Les révisions des notions étudiées restent disponibles.');st.stop()
+ if s['index']>=len(LESSONS):st.success('Catalogue terminé.');st.stop()
+ st.subheader(f'{l["niveau"]} · {l["titre"]}');st.caption(f'Chapitre {s["index"]+1}/{len(LESSONS)} · séance {stage+1}/5 : {stages[stage]}');st.progress(stage/5)
+ if s['last_day']==today:st.success('Séance du jour terminée. Reviens au prochain jour de classe.');st.stop()
+ course(l,stage)
+ if lid not in s['studied'] and st.button('Commencer la séance'):
+  if state_now()=='classe':s['studied'].append(lid);commit()
+ if lid not in s['studied']:st.stop()
+ key=f'cours_{lid}_{stage}_{today}';qs=draw(BANK[lid],20 if stage==4 else 6,key)
+ a=render_questions(qs,key,'Valider la séance')
+ if a is not None and state_now()=='classe':
+  rs=grade(qs,a);score=20*sum(r['ok'] for r in rs)/len(rs);s['errors'] += [r['q']['id'] for r in rs if not r['ok']];s['drafts'].pop(key,None)
+  s['last_day']=today;s['stars']+=sum(r['ok'] for r in rs)
+  if stage==4:s['notes'].append({'type':'Contrôle','date':today,'score':score})
+  if stage<4:s['stage']+=1
+  elif score>=19:s['index']+=1;s['stage']=0
+  s['last_results']=rs
+  if persist():st.success(f'Enregistré · {score:.1f}/20');show_results(rs)
+elif page=='Révisions':
+ pool=lesson_pool(s)
+ if not pool:st.info('Les révisions seront débloquées après ton premier cours.');st.stop()
+ errors=set(s['errors']);priority=[q for q in pool if q['id'] in errors];key='revision_'+today;selected=draw(priority,3,key);qs=selected+draw([q for q in pool if q not in selected],7-len(selected),key)
+ st.subheader('Révisions cumulatives · 7 questions');a=render_questions(qs,key,'Corriger')
+ if a is not None:
+  rs=grade(qs,a);s['errors']=[x for x in s['errors'] if x not in {r['q']['id'] for r in rs if r['ok']}]+[r['q']['id'] for r in rs if not r['ok']];s['drafts'].pop(key,None)
+  if persist():show_results(rs)
+elif page=='Devoirs':
+ h=s['homework'].get(today)
+ if mode!='devoirs':st.info('Devoirs disponibles les jours de classe de 18h à 22h.');st.stop()
+ if h:st.success('Devoir rendu et sauvegardé. Correction au prochain jour de classe à 08h.');st.stop()
+ pool=lesson_pool(s)
+ if not pool:st.info('Commence d’abord un cours.');st.stop()
+ key='devoir_'+today;qs=draw(pool,10,key);st.subheader('Devoirs du soir · 10 questions');a=render_questions(qs,key,'Rendre mes devoirs')
+ if a is not None and state_now()=='devoirs':s['homework'][today]={'day':today,'questions':qs,'answers':a,'graded':False};s['drafts'].pop(key,None);commit()
+elif page=='Carnet':
+ st.subheader('Carnet de notes et corrections');st.table(s['notes']) if s['notes'] else st.info('Aucune note pour le moment.')
+ if s.get('last_results'):
+  st.markdown('**Dernière séance**');show_results(s['last_results'])
+ for day,h in reversed(list(s['homework'].items())):
+  st.markdown('**Devoir du '+day+'**')
+  if h.get('graded'):show_results(h['results'])
+  else:st.caption('Correction en attente du prochain jour de classe à 08h.')
+elif page=='Calendrier':
+ st.subheader('Zone C · Congés personnels');st.table([{'Début':a,'Reprise':b,'Vacances':n} for a,b,n in BREAKS])
+ with st.form('leave'):
+  a=st.date_input('Premier jour',min_value=t.date());b=st.date_input('Dernier jour',min_value=t.date());submit=st.form_submit_button('Poser mes congés')
+ if submit:
+  if b<a:st.error('La fin doit suivre le début.')
+  else:s['leaves'].append([a.isoformat(),b.isoformat()]);commit()
+ for i,(a,b) in enumerate(s['leaves']):
+  c,d=st.columns([4,1]);c.write(a+' → '+b)
+  if d.button('Annuler',key=f'leave{i}'):s['leaves'].pop(i);commit()
+ st.download_button('Exporter ma progression (secours)',json.dumps(s,ensure_ascii=False,indent=2),'progression_v11.json','application/json')
