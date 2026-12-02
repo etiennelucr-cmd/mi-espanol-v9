@@ -11,3 +11,5 @@ Attention : cette archive sauvegarde le code et les contenus, pas la progression
 Limites : calendrier 2026–2027 uniquement, contenus partiellement générés et non intégralement vérifiés, illustrations vectorielles pour plusieurs états, tests locaux uniquement. Voir README.md pour le détail historique.
 
 V11.7 : calendrier officiel 2027–2028, journées restantes, examens inclus dans les prévisions, mois provisoires au-delà. Même base Supabase.
+
+V11.8 : compteur volontaire 90 min, historique, ateliers facultatifs, même table Supabase.
