@@ -45,3 +45,6 @@ Même table Supabase et mêmes identifiants de chapitres. Ajouter conjugation.py
 - Ateliers actifs sur les 156 chapitres et compléments rédigés sur 11 chapitres. Les autres cours ne sont pas encore des manuels exhaustifs. Les examens utilisent la banque existante et ne constituent pas une certification CECRL.
 - Même table Supabase ; nouveaux champs JSON facultatifs. Pas de migration SQL. Calendrier 2026–2027 inchangé. Illustrations vectorielles V11.5 conservées.
 - Tests locaux : `python -m unittest -v`. Le déploiement Streamlit et la connexion réelle Supabase ne sont pas testés ici.
+
+## V11.7 — calendrier et prévisions
+Calendrier officiel zone C 2027–2028 ajouté (arrêté du 21 juillet 2026 : https://www.legifrance.gouv.fr/jorf/id/JORFARTI000054457299 ; dates : https://www.service-public.gouv.fr/particuliers/actualites/A18008?lang=fr). Rentrée le 2 septembre 2027 ; dernier jour de classe le 4 juillet 2028. Au-delà, la classe reste fermée jusqu'à actualisation manuelle du calendrier. Les prévisions uniquement utilisent un modèle approximatif de vacances et affichent un mois provisoire. Le nombre de journées inclut une journée par examen interne restant et suppose la réussite du premier coup. Même table Supabase et mêmes identifiants. Aucun changement de contenu pédagogique. Installer tous les fichiers du ZIP. Tests locaux uniquement.

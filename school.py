@@ -10,7 +10,12 @@ VERBS=json.loads((P/'verbes.json').read_text())
 LEVELS=list(DATA['cours'])
 LESSONS=[dict(l,niveau=n) for n,ls in DATA['cours'].items() for l in ls]
 # Périodes inclusives au début, exclusives à la reprise.
-BREAKS=[('2026-10-17','2026-11-02','Toussaint'),('2026-12-19','2027-01-04','Noël'),('2027-02-06','2027-02-22','Hiver'),('2027-04-03','2027-04-19','Printemps'),('2027-05-07','2027-05-10','Pont de l’Ascension'),('2027-07-03','2027-09-01','Été')]
+BREAKS=[('2026-10-17','2026-11-02','Toussaint'),('2026-12-19','2027-01-04','Noël'),('2027-02-06','2027-02-22','Hiver'),('2027-04-03','2027-04-19','Printemps'),('2027-05-07','2027-05-10','Pont de l’Ascension'),('2027-07-03','2027-09-02','Été')]
+# Arrêté du 21 juillet 2026, publié au JO du 23 juillet 2026.
+# La rentrée 2028 n'est pas confirmée : aucune ouverture après le 4 juillet.
+BREAKS += [('2027-10-23','2027-11-08','Toussaint'),('2027-12-18','2028-01-03','Noël'),('2028-02-12','2028-02-28','Hiver'),('2028-04-15','2028-05-02','Printemps'),('2028-05-26','2028-05-28','Pont de l’Ascension')]
+KNOWN_END=date(2028,7,5)  # dernier jour de classe : mardi 4 juillet
+
 def now(): return datetime.now(PARIS)
 def holiday(d):
  e=easter(d.year); fixed={(1,1):'Jour de l’an',(5,1):'Fête du Travail',(5,8):'Victoire 1945',(7,14):'Fête nationale',(8,15):'Assomption',(11,1):'Toussaint',(11,11):'Armistice',(12,25):'Noël'}
@@ -19,7 +24,7 @@ def closed(d,leaves):
  if holiday(d): return holiday(d)
  for a,b,n in BREAKS:
   if date.fromisoformat(a)<=d<date.fromisoformat(b): return 'Vacances de '+n
- if not date(2026,9,1)<=d<date(2027,9,1): return 'Calendrier scolaire à actualiser'
+ if not date(2026,9,1)<=d<KNOWN_END: return 'Calendrier scolaire à actualiser'
  for a,b in leaves:
   if a<=d.isoformat()<=b:return 'Congés personnels'
  if d.weekday()>=5:return 'Week-end'

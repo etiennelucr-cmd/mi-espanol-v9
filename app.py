@@ -9,7 +9,7 @@ from conjugation import MODULES
 import enrich
 from mastery import update,review,pending,exam
 from textbook import workshop
-from progress import milestones,forecast,label
+from progress import milestones,forecast_label,remaining_sessions
 import calendar
 import base64
 st.set_page_config(page_title='Mi Español · Mon école',page_icon='🇪🇸',layout='wide')
@@ -54,7 +54,7 @@ if mode=='classe':
 if mode!='classe':
  from scenes import scene_svg
  svg=scene_svg(reason,mode,t.hour)
-st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · V11.6 · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
+st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · V11.7 · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
 @st.fragment(run_every='1s')
 def clock():
  live=now(); m,r=phase(live,s['leaves'])
@@ -83,9 +83,11 @@ if pending(s):
 elif school_target is not None:
  with st.container(border=True):
   a,b=st.columns(2)
-  a.write('🎯 Passage de classe : **'+label(forecast(s,t,school_target))+'**')
-  b.write('🎯 Bilan interne '+niveau+' : **'+label(forecast(s,t,level_target))+'**')
-  st.caption('Estimations : 5 séances par chapitre, sans échec ni absence supplémentaire. Classes internes, non équivalentes au cursus officiel.')
+  a.write('🎯 Passage de classe : **'+forecast_label(s,t,school_target)+'**')
+  b.write('🎯 Bilan interne '+niveau+' : **'+forecast_label(s,t,level_target)+'**')
+  a.caption(f'{remaining_sessions(s,school_target)} journées scolaires restantes')
+  b.caption(f'{remaining_sessions(s,level_target)} journées scolaires restantes, examen compris')
+  st.caption('Estimations : 5 séances par chapitre et 1 jour par examen de niveau, sans échec ni absence supplémentaire. Calendrier officiel jusqu’au 4 juillet 2028 ; au-delà, mois indicatif seulement. Classes internes.')
 l=LESSONS[min(s['index'],len(LESSONS)-1)]; lid=l['id']; stage=s['stage']; stages=['Découvrir','Comprendre','Appliquer','Consolider','Contrôle']
 def render_questions(qs,key,action='Enregistrer',draft=True):
  answers={};old=s['drafts'].get(key,{})

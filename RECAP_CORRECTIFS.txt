@@ -1,0 +1,13 @@
+MI ESPAÑOL — SAUVEGARDE INTÉGRALE V11.6
+Cette archive contient directement la version déployable V11.6, cumulative. Aucun ancien ZIP à appliquer.
+V11 : école, horaires, calendrier zone C, congés, devoirs différés, sauvegarde Supabase.
+V11.2 : météo Paris, horloge, interface, premiers cours approfondis.
+V11.3 : 20 modules de conjugaison A1–C2.
+V11.4 : comptes à rebours ouverture, fermeture et devoirs.
+V11.5 : classes internes CP–Terminale, prévisions, calendrier visuel, exercices de reconstruction.
+V11.6 : examens internes, révisions espacées, ateliers sur 156 chapitres, compléments théoriques sur 11 chapitres.
+Installation : publier les fichiers applicatifs à la racine du dépôt, supprimer les anciennes pages incompatibles et redémarrer Streamlit. Garder les secrets existants. schema.sql est fourni pour une nouvelle installation uniquement ; la table existante reste inchangée.
+Attention : cette archive sauvegarde le code et les contenus, pas la progression actuelle stockée dans Supabase ni les secrets. Sauvegarder la base séparément. Ne pas réinitialiser la table existante.
+Limites : calendrier 2026–2027 uniquement, contenus partiellement générés et non intégralement vérifiés, illustrations vectorielles pour plusieurs états, tests locaux uniquement. Voir README.md pour le détail historique.
+
+V11.7 : calendrier officiel 2027–2028, journées restantes, examens inclus dans les prévisions, mois provisoires au-delà. Même base Supabase.
