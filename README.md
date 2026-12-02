@@ -29,3 +29,19 @@ Même table Supabase et mêmes identifiants de chapitres. Ajouter conjugation.py
 - Même table Supabase et mêmes identifiants de chapitres. Aucun changement de schéma.
 - 7 tests locaux : `python -m unittest -v`. Pas de validation sur Streamlit Cloud.
 - Illustrations existantes conservées ; les cours, parcours CP–Terminale et prévisions ne sont pas enrichis dans ce correctif.
+
+## V11.5 — cumulatif
+- Même table, mêmes secrets, aucun changement de schéma ni remise à zéro.
+- Classes internes CP–Terminale : deux repères par niveau CECRL, sans prétendre reproduire le programme scolaire officiel. Prévisions calculées sur cinq séances par chapitre, hors jours fermés et congés ; pas de date au-delà du calendrier connu. À partir du 3 décembre 2026, sans absence ni échec, le passage CP–CE1 est estimé au 29 avril 2027.
+- 8 537 questions au chargement complet, dont 1 335 reconstitutions de phrases générées depuis le catalogue. Le contenu n'est pas intégralement vérifié à la main. Les réponses aux reconstitutions doivent correspondre à la phrase modèle sans ponctuation.
+- Objectifs de séance, rappels actifs et fiches de rappel dans tous les chapitres ; les cours théoriques existants ne sont pas tous approfondis individuellement.
+- Calendrier mensuel visuel, illustrations SVG plus détaillées, version affichée. Illustration de classe d'origine conservée. Pas de nouvelles images photoréalistes.
+- Les devoirs et séances ne peuvent être rendus avec des réponses vides. Les révisions gardent la même sélection pendant la session du navigateur.
+- 11 tests unitaires locaux (`python -m unittest -v`), syntaxe vérifiée. Pas de test en navigateur ni avec Supabase réel. Remplacer tous les fichiers applicatifs du ZIP, notamment progress.py, scenes.py et enrich.py. Le calendrier 2026–2027 reste la seule année prise en charge.
+
+## V11.6 — consolidation pédagogique
+- Examens internes A1 à C2 de 100 questions, couverture de tous les chapitres du niveau, seuil 95 %, accessibles seulement les jours de classe. Les anciennes validations ne sont pas effacées ; un examen est demandé à la prochaine frontière de niveau.
+- Révisions espacées avec échéances 1, 3, 7, 14, 30, 60, 90 jours, retour à un jour après erreur. Jusqu'à 7 questions par jour, priorité aux erreurs échues. Les anciennes cartes sont initialisées au fil des réponses, pas rétroactivement.
+- Ateliers actifs sur les 156 chapitres et compléments rédigés sur 11 chapitres. Les autres cours ne sont pas encore des manuels exhaustifs. Les examens utilisent la banque existante et ne constituent pas une certification CECRL.
+- Même table Supabase ; nouveaux champs JSON facultatifs. Pas de migration SQL. Calendrier 2026–2027 inchangé. Illustrations vectorielles V11.5 conservées.
+- Tests locaux : `python -m unittest -v`. Le déploiement Streamlit et la connexion réelle Supabase ne sont pas testés ici.
