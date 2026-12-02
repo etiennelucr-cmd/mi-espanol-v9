@@ -81,3 +81,24 @@ for verb in ['hablar','comer','vivir','ser','ir','tener','estar','hacer','poder'
     for i,form in enumerate(VERBS[verb][3]):
         q=question(f'Au passé simple (indefinido), conjugue {verb} avec {PRONOUNS[i]} (sans sujet).',[form],f'{PRONOUNS[i]} : {form}. Vérifie le radical et la terminaison du passé simple.')
         q.update(id=f'a2-ext-02-plus-{verb}-{i}',lesson='a2-ext-02');BANK['a2-ext-02'].append(q)
+
+def next_opening(t, leaves):
+    if not closed(t.date(), leaves) and t.hour < 8:
+        d = t.date()
+    else:
+        d = next_day(t.date(), leaves)
+    return datetime.combine(d, time(8), PARIS) if d else None
+
+def countdowns(t, leaves):
+    mode, _ = phase(t, leaves)
+    opening = next_opening(t, leaves)
+    end = datetime.combine(t.date(), time(18 if mode == 'classe' else 22), PARIS) if mode in ('classe', 'devoirs') else None
+    return opening, end
+
+def remaining(t, target):
+    if target is None: return 'Calendrier à actualiser'
+    seconds = max(0, int(target.timestamp() - t.timestamp()))
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+    return (f'{days} j ' if days else '') + f'{hours:02d} h {minutes:02d} min {seconds:02d} s'

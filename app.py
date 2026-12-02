@@ -8,7 +8,7 @@ from pedagogy_plus import FIRST, PAST
 from conjugation import MODULES
 import base64
 st.set_page_config(page_title='Mi Español · Mon école',page_icon='🇪🇸',layout='wide')
-st.markdown('''<style>.block-container{max-width:1320px;padding-top:1.5rem}.hero{background:linear-gradient(115deg,#713c96,#c26c88);color:white;padding:24px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:15px}.hero h1{font-size:2rem;color:white;margin:0}.hero p{margin:8px 0}.hero svg{max-width:35vw;height:auto}.hero img{display:block}.stMetric{background:#8080800b;border:1px solid #80808022;border-radius:12px;padding:12px}.scene{font-size:2rem;text-align:center;background:#ffffff25;border-radius:14px;padding:12px;min-width:120px}.scene small{display:block;font-size:.8rem}@media(max-width:600px){.hero h1{font-size:1.3rem}.scene{min-width:70px;font-size:1.4rem}}</style>''',unsafe_allow_html=True)
+st.markdown('''<style>.block-container{max-width:1320px;padding-top:5rem}.hero{background:linear-gradient(115deg,#713c96,#c26c88);color:white;padding:24px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:15px}.hero h1{font-size:2rem;color:white;margin:0}.hero p{margin:8px 0}.hero svg{max-width:35vw;height:auto}.hero img{display:block}.stMetric{background:#8080800b;border:1px solid #80808022;border-radius:12px;padding:12px}.scene{font-size:2rem;text-align:center;background:#ffffff25;border-radius:14px;padding:12px;min-width:120px}.scene small{display:block;font-size:.8rem}@media(max-width:600px){.hero h1{font-size:1.3rem}.scene{min-width:70px;font-size:1.4rem}}.livegrid{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0 2px}.livegrid>div{flex:1 1 200px;border:1px solid #9273b233;border-radius:14px;padding:14px 18px;background:#9273b209}.livegrid small,.livegrid span,.livegrid strong{display:block}.livegrid strong{font-size:clamp(1.05rem,2vw,1.7rem);font-variant-numeric:tabular-nums;margin:5px 0}.livegrid small,.livegrid span{font-size:.85rem}.hero img{object-fit:cover} </style>''',unsafe_allow_html=True)
 if not st.session_state.get('auth'):
  st.title('🇪🇸 Mi Español · Accès privé')
  p=st.text_input('Mot de passe',type='password')
@@ -37,14 +37,6 @@ for h in s['homework'].values():
   s['notes'].append({'type':'Devoir','date':h['day'],'score':round(20*sum(r['ok'] for r in results)/len(results),2)})
   s['errors']+= [r['q']['id'] for r in results if not r['ok']];changed=True
 if changed and not persist():st.stop()
-@st.fragment(run_every='30s')
-def clock():
- live=now(); m,r=phase(live,s['leaves'])
- weather, stamp=paris_weather()
- st.markdown(f'**Paris · {live:%d/%m/%Y · %H:%M:%S}**　 |　 {weather}')
- if stamp:st.caption('Météo : Open-Meteo · données à '+stamp.replace('T',' '))
- if m!=mode or live.date()!=t.date():st.rerun()
-clock()
 scene='🏫 📚' if mode=='classe' else ('🎄 ❄️' if 'Noël' in reason else '🌙 🏫' if mode=='devoirs' or t.hour>=22 or t.hour<8 else '🔒 🏫')
 if reason=='Week-end':scene='🌳 ☀️'
 if 'Vacances' in reason and 'Noël' not in reason:scene='🏖️ 📚'
@@ -55,7 +47,20 @@ if mode=='classe':
  image=base64.b64encode((P/'classroom.png').read_bytes()).decode()
  svg=f'<img src="data:image/png;base64,{image}" style="width:min(360px,35vw);border-radius:14px" alt="Salle de classe">'
 st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
-if mode!='classe':st.caption('Prochaine classe : '+(nxt.strftime('%d/%m/%Y à 08h00') if nxt else 'calendrier à actualiser') if t.hour>=18 or closed(t.date(),s['leaves']) else 'Classe aujourd’hui à 08h00')
+@st.fragment(run_every='1s')
+def clock():
+ live=now(); m,r=phase(live,s['leaves'])
+ if m!=mode or live.date()!=t.date() or r!=reason:st.rerun()
+ weather, stamp=paris_weather()
+ opening,end=countdowns(live,s['leaves'])
+ daynames=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche']
+ months=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre']
+ label=f'{daynames[live.weekday()]} {live.day} {months[live.month-1]} {live.year}'
+ opening_label=opening.strftime('%d/%m/%Y à %Hh%M') if opening else 'Calendrier à actualiser'
+ closing_label='Fermeture de la classe' if m=='classe' else 'Fin des devoirs du soir'
+ st.markdown(f'<div class="livegrid"><div><small>📍 Paris · {label}</small><strong>{live:%H:%M:%S}</strong><span>{html.escape(weather)}</span></div><div><small>{"Prochaine rentrée" if m!="classe" else "Prochaine journée de classe"}</small><strong>{remaining(live,opening)}</strong><span>{opening_label}</span></div>'+ (f'<div><small>{closing_label}</small><strong>{remaining(live,end)}</strong><span>Aujourd’hui à {end:%Hh%M}</span></div>' if end else '')+'</div>',unsafe_allow_html=True)
+ if stamp:st.caption('Météo : Open-Meteo · '+stamp.replace('T',' '))
+clock()
 choices=['Mon école','Révisions','Devoirs','Carnet','Calendrier']
 page=st.segmented_control('Navigation',choices,default='Mon école',label_visibility='collapsed',key='nav') or 'Mon école'
 c1,c2,c3,c4=st.columns(4)
@@ -106,7 +111,7 @@ def course(l,stage):
    st.caption('Méthode : repère le contexte, identifie la personne, écris la forme, puis vérifie accents et irrégularités.')
 if page=='Mon école':
  if mode!='classe':
-  st.info('La classe est fermée. Les révisions des notions étudiées restent disponibles.')
+  st.info('🌙 Bonne soirée ! La classe est fermée. Retrouve tes révisions quand tu le souhaites.' if reason.endswith('Hors horaires') else 'La classe est fermée. Les révisions des notions étudiées restent disponibles.')
   if mode=='devoirs':st.caption('Les devoirs du soir sont accessibles dans leur onglet jusqu’à 22h.')
   st.stop()
  if s['index']>=len(LESSONS):st.success('Catalogue terminé.');st.stop()

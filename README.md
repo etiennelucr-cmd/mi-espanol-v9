@@ -21,3 +21,11 @@ Premier chapitre A1 enrichi en cinq séances et fiche du passé simple étoffée
 
 ## V11.3 — cumulatif
 Même table Supabase et mêmes identifiants de chapitres. Ajouter conjugation.py avec app.py et les autres fichiers. 20 modules de conjugaison intégrés aux chapitres existants, exercices ciblés et tableaux. Les leçons anciennes restent présentes. Les modules sont des compléments, pas un manuel exhaustif ; les questions sont en partie générées. Les chapitres déjà dépassés ne sont pas automatiquement réouverts. Les dates scolaires restent limitées à 2026–2027. Tests locaux uniquement, pas de test Supabase réel.
+
+## V11.4 — Horloge et comptes à rebours
+- Horloge Paris et échéances actualisées chaque seconde lorsque la page est active.
+- Fermeture à 18 h, fin des devoirs à 22 h et prochaine ouverture à 8 h selon le calendrier et les congés.
+- Bandeau météo et horloge placé sous le titre pour éviter le masquage par la barre Streamlit.
+- Même table Supabase et mêmes identifiants de chapitres. Aucun changement de schéma.
+- 7 tests locaux : `python -m unittest -v`. Pas de validation sur Streamlit Cloud.
+- Illustrations existantes conservées ; les cours, parcours CP–Terminale et prévisions ne sont pas enrichis dans ce correctif.
