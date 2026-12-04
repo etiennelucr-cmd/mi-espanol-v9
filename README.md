@@ -56,3 +56,11 @@ Calendrier officiel zone C 2027–2028 ajouté (arrêté du 21 juillet 2026 : ht
 - Carnet : historique des 30 derniers jours enregistrés. Ateliers facultatifs après validation du cours quotidien, sans accélérer le programme.
 - Les dates prévisionnelles et le nombre de séances obligatoires restent ceux de V11.7 : les 90 minutes constituent un objectif de travail, pas une accélération automatique. Contenu pédagogique principal inchangé.
 - Tests unitaires locaux : calendrier, prévisions, progression, révisions et compteur. Connexion réelle et rendu Streamlit Cloud non vérifiés.
+
+
+V11.9 — Correctif du carnet : remplacement de l’expression conditionnelle Streamlit par un bloc if/else explicite pour empêcher l’affichage de DeltaGenerator. Aucun changement de stockage ni de contenu pédagogique.
+
+## V11.10 — Calendrier et navigation
+- Calendrier centré sur le mois en cours à l'ouverture, jour actuel mis en évidence en violet (heure Europe/Paris), bouton Aujourd’hui pour revenir au mois courant. Le jour férié, les vacances et les congés restent visibles ; le calendrier n'est pas modifié.
+- Tableau de bord complet (temps d'étude, classe, niveau, étoiles, notes, prévisions) uniquement dans Mon école. Les onglets Révisions et Devoirs conservent uniquement la commande de démarrage/pause du compteur pendant les créneaux autorisés ; Carnet conserve son historique, Calendrier ne comporte plus le tableau de bord.
+- Même stockage Supabase, aucune migration, aucun changement pédagogique. Tests unitaires locaux, pas de test du navigateur ni de la connexion Supabase réelle.

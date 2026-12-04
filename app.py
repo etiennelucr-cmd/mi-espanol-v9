@@ -55,7 +55,7 @@ if mode=='classe':
 if mode!='classe':
  from scenes import scene_svg
  svg=scene_svg(reason,mode,t.hour)
-st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · V11.8 · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
+st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · V11.10 · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
 @st.fragment(run_every='1s')
 def clock():
  live=now(); m,r=phase(live,s['leaves'])
@@ -72,6 +72,7 @@ def clock():
 clock()
 choices=['Mon école','Révisions','Devoirs','Carnet','Calendrier']
 page=st.segmented_control('Navigation',choices,default='Mon école',label_visibility='collapsed',key='nav') or 'Mon école'
+if page!='Calendrier':st.session_state.pop('calendar_focus_day',None)
 # Le compteur est volontaire : aucune mesure de présence physique ni de frappe.
 @st.fragment(run_every='15s')
 def study_panel():
@@ -86,6 +87,19 @@ def study_panel():
     if not persist():
      s['study_time']=before;st.session_state.pop('study_timer',None);timer=None
    if timer:timer['last']=live
+ if page not in ('Mon école','Révisions','Devoirs'):
+  return
+ def controls():
+  if timer:
+   if st.button('⏸ Mettre en pause',key='study_pause'):
+    st.session_state.pop('study_timer',None);st.rerun(scope='fragment')
+  elif k:
+   if st.button('▶ Démarrer mon temps d’étude',key='study_start'):
+    st.session_state.study_timer={'slot':k,'page':page,'start':live,'last':live};st.rerun(scope='fragment')
+ if page!='Mon école':
+  # Only the small timer control; no duplicated school dashboard.
+  controls()
+  return
  with st.container(border=True):
   vals=study.totals(s,live.date().isoformat()); total=sum(vals.values())
   a,b=st.columns([3,1]);a.markdown('**Temps d’étude aujourd’hui · objectif 1 h 30**');b.write(study.fmt(total))
@@ -93,34 +107,30 @@ def study_panel():
   cols=st.columns(3)
   for c,key,label in zip(cols,study.SLOTS,['Matin · 08–12h','Après-midi · 12–18h','Soir · 18–22h']):
    c.caption(label);c.write(study.fmt(vals[key])+' / 30 min')
-  if timer:
-   if st.button('⏸ Mettre en pause',key='study_pause'):
-    st.session_state.pop('study_timer',None);st.rerun(scope='fragment')
-   st.caption('Séance en cours · sauvegarde toutes les 15 secondes · pause automatique après 30 minutes.')
-  elif k:
-   if st.button('▶ Démarrer mon temps d’étude',key='study_start'):
-    st.session_state.study_timer={'slot':k,'page':page,'start':live,'last':live};st.rerun(scope='fragment')
-  else:st.caption('Compteur scolaire disponible pendant les créneaux d’étude.')
+  controls()
+  if timer:st.caption('Séance en cours · sauvegarde toutes les 15 secondes · pause automatique après 30 minutes.')
+  elif not k:st.caption('Compteur scolaire disponible pendant les créneaux d’étude.')
   st.caption('Temps de séance estimé : mets en pause lorsque tu ne travailles plus. Aucun minimum obligatoire.')
 study_panel()
 
-classe,niveau,school_target,level_target=milestones(s['index'])
-c0,c1,c2,c3,c4=st.columns(5)
-c0.metric('Classe interne',milestones(s['index']-1)[0] if pending(s) else classe)
-c1.metric('Niveau CECRL',pending(s) or niveau)
-c2.metric('Chapitres validés',f"{s['index']}/{len(LESSONS)}")
-c3.metric('Étoiles',s['stars'])
-c4.metric('Notes enregistrées',len(s['notes']))
-if pending(s):
- st.info("Examen interne "+pending(s)+" à réussir avant de poursuivre.")
-elif school_target is not None:
- with st.container(border=True):
-  a,b=st.columns(2)
-  a.write('🎯 Passage de classe : **'+forecast_label(s,t,school_target)+'**')
-  b.write('🎯 Bilan interne '+niveau+' : **'+forecast_label(s,t,level_target)+'**')
-  a.caption(f'{remaining_sessions(s,school_target)} journées scolaires restantes')
-  b.caption(f'{remaining_sessions(s,level_target)} journées scolaires restantes, examen compris')
-  st.caption('Estimations : 5 séances par chapitre et 1 jour par examen de niveau, sans échec ni absence supplémentaire. Calendrier officiel jusqu’au 4 juillet 2028 ; au-delà, mois indicatif seulement. Classes internes.')
+if page=='Mon école':
+ classe,niveau,school_target,level_target=milestones(s['index'])
+ c0,c1,c2,c3,c4=st.columns(5)
+ c0.metric('Classe interne',milestones(s['index']-1)[0] if pending(s) else classe)
+ c1.metric('Niveau CECRL',pending(s) or niveau)
+ c2.metric('Chapitres validés',f"{s['index']}/{len(LESSONS)}")
+ c3.metric('Étoiles',s['stars'])
+ c4.metric('Notes enregistrées',len(s['notes']))
+ if pending(s):
+  st.info("Examen interne "+pending(s)+" à réussir avant de poursuivre.")
+ elif school_target is not None:
+  with st.container(border=True):
+   a,b=st.columns(2)
+   a.write('🎯 Passage de classe : **'+forecast_label(s,t,school_target)+'**')
+   b.write('🎯 Bilan interne '+niveau+' : **'+forecast_label(s,t,level_target)+'**')
+   a.caption(f'{remaining_sessions(s,school_target)} journées scolaires restantes')
+   b.caption(f'{remaining_sessions(s,level_target)} journées scolaires restantes, examen compris')
+   st.caption('Estimations : 5 séances par chapitre et 1 jour par examen de niveau, sans échec ni absence supplémentaire. Calendrier officiel jusqu’au 4 juillet 2028 ; au-delà, mois indicatif seulement. Classes internes.')
 l=LESSONS[min(s['index'],len(LESSONS)-1)]; lid=l['id']; stage=s['stage']; stages=['Découvrir','Comprendre','Appliquer','Consolider','Contrôle']
 def render_questions(qs,key,action='Enregistrer',draft=True):
  answers={};old=s['drafts'].get(key,{})
@@ -254,7 +264,11 @@ elif page=='Carnet':
  st.subheader('Carnet de notes et corrections');
  if s.get('study_time'):
   st.markdown('**Historique du temps d’étude**');st.table([{'Date':d,'Matin':study.fmt(v['matin']),'Après-midi':study.fmt(v['apres_midi']),'Soir':study.fmt(v['soir']),'Total':study.fmt(sum(v.values()))} for d in sorted(s['study_time'],reverse=True)[:30] for v in [study.totals(s,d)]])
- st.caption(f"{len(s.get('review_cards',{}))} cartes suivies · {len(s.get('level_exams',{}))} examens validés");st.table(s['notes']) if s['notes'] else st.info('Aucune note pour le moment.')
+ st.caption(f"{len(s.get('review_cards',{}))} cartes suivies · {len(s.get('level_exams',{}))} examens validés")
+ if s['notes']:
+  st.table(s['notes'])
+ else:
+  st.info('Aucune note pour le moment.')
  if s.get('last_results'):
   st.markdown('**Dernière séance**');show_results(s['last_results'])
  for day,h in reversed(list(s['homework'].items())):
@@ -263,11 +277,19 @@ elif page=='Carnet':
   else:st.caption('Correction en attente du prochain jour de classe à 08h.')
 elif page=='Calendrier':
  st.subheader('Zone C · Congés personnels')
- month=st.date_input('Mois à afficher',value=t.date().replace(day=1),key='month_view')
- rows=[]
- for week in calendar.Calendar().monthdatescalendar(month.year,month.month):
-  rows.append({name:('' if d.month!=month.month else f'{d.day} '+('🏖️' if closed(d,s['leaves']) else '🏫')+(' •' if d==t.date() else '')) for name,d in zip(['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'],week)})
- st.table(rows);st.caption('🏫 Classe · 🏖️ Repos ou congés · • Aujourd’hui')
+ # Focus on the current Paris date each time the calendar is opened.
+ from calendar_view import calendar_html, today_label
+ if st.session_state.get('calendar_focus_day')!=today:
+  st.session_state['month_view']=t.date().replace(day=1)
+  st.session_state['calendar_focus_day']=today
+ def return_today():
+  st.session_state['month_view']=now().date().replace(day=1)
+ a,b=st.columns([3,1],vertical_alignment='bottom')
+ month=a.date_input('Mois à afficher',value=t.date().replace(day=1),key='month_view')
+ b.button('Aujourd’hui',on_click=return_today,use_container_width=True)
+ st.markdown(today_label(t.date(),s['leaves']))
+ st.markdown(calendar_html(month,t.date(),s['leaves']),unsafe_allow_html=True)
+ st.caption('🏫 Classe · 🏖️ Repos ou congés · 🎄 Noël · 🟣 Aujourd’hui')
  st.table([{'Début':a,'Reprise':b,'Vacances':n} for a,b,n in BREAKS])
  with st.form('leave'):
   a=st.date_input('Premier jour',min_value=t.date());b=st.date_input('Dernier jour',min_value=t.date());submit=st.form_submit_button('Poser mes congés')
