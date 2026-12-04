@@ -21,9 +21,3 @@ class CalendarDashboardTests(unittest.TestCase):
   nodes=[n for n in tree.body if isinstance(n,ast.If) and ast.unparse(n.test)=="page == 'Mon école'"]
   self.assertTrue(any(sum(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='metric' for n in ast.walk(b))==5 for b in nodes))
   self.assertFalse(any(isinstance(n,ast.Expr) and isinstance(n.value,ast.Call) and isinstance(n.value.func,ast.Attribute) and n.value.func.attr=='metric' for n in tree.body))
- def test_timer_compact_other_pages(self):
-  tree=ast.parse(Path(__file__).with_name('app.py').read_text())
-  f=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='study_panel')
-  guard=next(i for i,n in enumerate(f.body) if isinstance(n,ast.If) and ast.unparse(n.test)=="page != 'Mon école'")
-  self.assertIsInstance(f.body[guard].body[-1],ast.Return)
-  self.assertIsInstance(f.body[guard+1],ast.With)

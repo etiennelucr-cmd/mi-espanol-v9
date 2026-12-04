@@ -13,6 +13,8 @@ from progress import milestones,forecast_label,remaining_sessions
 import calendar
 import base64
 import study_time as study
+import activity_time as activity
+import revision_modes as rm
 st.set_page_config(page_title='Mi Español · Mon école',page_icon='🇪🇸',layout='wide')
 st.markdown('''<style>.block-container{max-width:1320px;padding-top:5rem}.hero{background:linear-gradient(115deg,#713c96,#c26c88);color:white;padding:24px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;gap:15px}.hero h1{font-size:2rem;color:white;margin:0}.hero p{margin:8px 0}.hero svg{max-width:35vw;height:auto}.hero img{display:block}.stMetric{background:#8080800b;border:1px solid #80808022;border-radius:12px;padding:12px}.scene{font-size:2rem;text-align:center;background:#ffffff25;border-radius:14px;padding:12px;min-width:120px}.scene small{display:block;font-size:.8rem}@media(max-width:600px){.hero h1{font-size:1.3rem}.scene{min-width:70px;font-size:1.4rem}}.livegrid{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0 2px}.livegrid>div{flex:1 1 200px;border:1px solid #9273b233;border-radius:14px;padding:14px 18px;background:#9273b209}.livegrid small,.livegrid span,.livegrid strong{display:block}.livegrid strong{font-size:clamp(1.05rem,2vw,1.7rem);font-variant-numeric:tabular-nums;margin:5px 0}.livegrid small,.livegrid span{font-size:.85rem}.hero img{object-fit:cover} </style>''',unsafe_allow_html=True)
 if not st.session_state.get('auth'):
@@ -55,7 +57,7 @@ if mode=='classe':
 if mode!='classe':
  from scenes import scene_svg
  svg=scene_svg(reason,mode,t.hour)
-st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · V11.10 · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
+st.markdown(f'<div class="hero"><div><h1>🇪🇸 Mi Español · Mon école</h1><p>{html.escape(reason)}</p><small>Zone C · V11.12 · {s["stars"]} étoiles · Progression sauvegardée</small></div><div>{svg}</div></div>',unsafe_allow_html=True)
 @st.fragment(run_every='1s')
 def clock():
  live=now(); m,r=phase(live,s['leaves'])
@@ -73,45 +75,8 @@ clock()
 choices=['Mon école','Révisions','Devoirs','Carnet','Calendrier']
 page=st.segmented_control('Navigation',choices,default='Mon école',label_visibility='collapsed',key='nav') or 'Mon école'
 if page!='Calendrier':st.session_state.pop('calendar_focus_day',None)
-# Le compteur est volontaire : aucune mesure de présence physique ni de frappe.
-@st.fragment(run_every='15s')
-def study_panel():
- live=now(); m,_=phase(live,s['leaves']); k=study.slot(live,m,page)
- timer=st.session_state.get('study_timer')
- if timer:
-  if not k or timer['slot']!=k or timer['page']!=page or timer['last'].date()!=live.date() or (live-timer['last']).total_seconds()>25 or (live-timer['start']).total_seconds()>=1800:
-   st.session_state.pop('study_timer',None);timer=None
-  else:
-   before=copy.deepcopy(s.get('study_time',{}))
-   if study.credit(s,timer['last'],live,m,page,timer['slot']):
-    if not persist():
-     s['study_time']=before;st.session_state.pop('study_timer',None);timer=None
-   if timer:timer['last']=live
- if page not in ('Mon école','Révisions','Devoirs'):
-  return
- def controls():
-  if timer:
-   if st.button('⏸ Mettre en pause',key='study_pause'):
-    st.session_state.pop('study_timer',None);st.rerun(scope='fragment')
-  elif k:
-   if st.button('▶ Démarrer mon temps d’étude',key='study_start'):
-    st.session_state.study_timer={'slot':k,'page':page,'start':live,'last':live};st.rerun(scope='fragment')
- if page!='Mon école':
-  # Only the small timer control; no duplicated school dashboard.
-  controls()
-  return
- with st.container(border=True):
-  vals=study.totals(s,live.date().isoformat()); total=sum(vals.values())
-  a,b=st.columns([3,1]);a.markdown('**Temps d’étude aujourd’hui · objectif 1 h 30**');b.write(study.fmt(total))
-  st.progress(min(1,total/5400))
-  cols=st.columns(3)
-  for c,key,label in zip(cols,study.SLOTS,['Matin · 08–12h','Après-midi · 12–18h','Soir · 18–22h']):
-   c.caption(label);c.write(study.fmt(vals[key])+' / 30 min')
-  controls()
-  if timer:st.caption('Séance en cours · sauvegarde toutes les 15 secondes · pause automatique après 30 minutes.')
-  elif not k:st.caption('Compteur scolaire disponible pendant les créneaux d’étude.')
-  st.caption('Temps de séance estimé : mets en pause lorsque tu ne travailles plus. Aucun minimum obligatoire.')
-study_panel()
+# Retire les anciens chronomètres, sans effacer leur historique.
+st.session_state.pop('study_timer',None)
 
 if page=='Mon école':
  classe,niveau,school_target,level_target=milestones(s['index'])
@@ -196,6 +161,7 @@ if page=='Mon école':
   if a is not None and state_now()=='classe':
    if not all(a.values()):st.warning('Complète toutes les réponses.');st.stop()
    rs=grade(qs,a);score=20*sum(r['ok'] for r in rs)/len(rs);update(s,rs,today)
+   activity.record(s,key,today,'Examen',qs,a)
    s['notes'].append({'type':'Examen '+level_exam,'date':today,'score':score});s['last_day']=today;s['last_results']=rs;s['drafts'].pop(key,None)
    if score>=19:s.setdefault('level_exams',{})[level_exam]={'score':score,'date':today}
    if persist():st.success(f'Note : {score:.1f}/20');show_results(rs)
@@ -208,12 +174,17 @@ if page=='Mon école':
   pool=lesson_pool(s)
   if pool:
    round_key='extra_round_'+today
-   n=st.session_state.get(round_key,0); key=f'extra_{today}_{n}'
+   n=st.session_state.get(round_key,0)
+   if round_key not in st.session_state:
+    while f'extra_{today}_{n}' in s.get('activity_time',{}):n+=1
+    st.session_state[round_key]=n
+   key=f'extra_{today}_{n}'
    qs=draw(pool,min(8,len(pool)),key)
    a=render_questions(qs,key,'Corriger mon atelier',draft=False)
    if a is not None and state_now()=='classe':
     if not all(a.values()):st.warning('Complète les réponses.');st.stop()
     rs=grade(qs,a);update(s,rs,today)
+    activity.record(s,key,today,'Atelier',qs,a)
     if persist():show_results(rs);st.session_state['extra_done_'+key]=True
    if st.session_state.get('extra_done_'+key) and st.button('Nouvel atelier',key='next_'+key):
     st.session_state[round_key]=n+1;st.rerun()
@@ -230,6 +201,7 @@ if page=='Mon école':
  if a is not None and state_now()=='classe':
   if not all(a.values()):st.warning('Réponds à toutes les questions avant de rendre la séance.');st.stop()
   rs=grade(qs,a);score=20*sum(r['ok'] for r in rs)/len(rs);update(s,rs,today);s['drafts'].pop(key,None)
+  activity.record(s,key,today,'Cours',qs,a)
   s['last_day']=today;s['stars']+=sum(r['ok'] for r in rs)
   if stage==4:s['notes'].append({'type':'Contrôle','date':today,'score':score})
   if stage<4:s['stage']+=1
@@ -237,19 +209,58 @@ if page=='Mon école':
   s['last_results']=rs
   if persist():st.success(f'Enregistré · {score:.1f}/20');show_results(rs)
 elif page=='Révisions':
+ st.subheader('Révisions · à ton rythme')
+ st.caption('Disponibles tous les jours, même pendant les vacances. Aucun nouveau chapitre débloqué ici.')
  pool=lesson_pool(s)
  if not pool:st.info('Les révisions seront débloquées après ton premier cours.');st.stop()
- if s.get('revision_day')==today:
+ choice=st.radio('Activité',rm.MODES,horizontal=True,key='revision_mode')
+ if choice==rm.MODES[0] and s.get('revision_day')==today:
   st.success('Révision quotidienne terminée.');show_results(s.get('revision_results',[]));st.stop()
- key='revision_'+today;qs=review(s,pool,today)
- if not qs:st.success('Toutes les révisions prévues sont terminées.');st.stop()
- if key not in st.session_state:st.session_state[key]=qs
- qs=st.session_state[key]
- st.subheader(f'Révisions espacées · {len(qs)} questions');a=render_questions(qs,key,'Corriger')
- if a is not None:
-  if not all(a.values()):st.warning('Complète les réponses.');st.stop()
-  rs=grade(qs,a);update(s,rs,today);s['drafts'].pop(key,None);s['revision_day']=today;s['revision_results']=rs
-  if persist():show_results(rs)
+ batch,qs=rm.batch(s,pool,today,choice)
+ key=f'rev12_{today}_{rm.MODES.index(choice)}_{batch["round"]}'
+ if not qs:
+  st.info('Aucune erreur à revoir pour le moment.' if choice==rm.MODES[2] else 'Aucune question prévue pour cette activité.')
+  if choice!=rm.MODES[0] and st.button('Actualiser',key=key+'_refresh'):
+   rm.restart(s,pool,today,choice);commit()
+  st.stop()
+ if batch['done']:
+  st.success('Activité terminée et sauvegardée.')
+  if choice==rm.MODES[1]:
+   st.write(f"{sum(r['ok'] for r in batch['results'])}/{len(batch['results'])} cartes connues (auto-évaluation).")
+  else:show_results(batch['results'])
+  if choice!=rm.MODES[0] and st.button('Nouvelle série',key=key+'_next'):
+   rm.restart(s,pool,today,choice);commit()
+  st.stop()
+ if choice==rm.MODES[1]:
+  i=len(batch['results']);q=qs[i];cardkey=f'{key}_{i}'
+  st.caption(f'Carte {i+1}/{len(qs)} · {sum(r["ok"] for r in batch["results"])} connues')
+  st.progress(i/len(qs))
+  with st.container(border=True):
+   st.subheader(q['prompt'])
+   revealed=st.session_state.get(cardkey+'_revealed',False)
+   if not revealed:
+    if st.button('Retourner la carte',key=cardkey+'_flip',type='primary'):
+     st.session_state[cardkey+'_revealed']=True;st.rerun()
+   else:
+    st.markdown('**Réponse :** '+ ' / '.join(q['answers']))
+    st.caption(q['explanation'])
+    left,right=st.columns(2)
+    missed=left.button('🔄 À revoir',key=cardkey+'_miss',use_container_width=True)
+    known=right.button('✅ Je connais',key=cardkey+'_known',use_container_width=True)
+    if missed or known:
+     r=dict(q=q,answer='Je connais' if known else 'À revoir',ok=known)
+     rm.record_results(s,cardkey,today,[r],flash=True)
+     batch['results'].append(r);batch['done']=len(batch['results'])==len(qs);commit()
+ else:
+  st.caption(f'{len(qs)} questions · '+('priorité aux rappels dus et aux erreurs' if choice==rm.MODES[0] else 'connaissances déjà étudiées'))
+  a=render_questions(qs,key,'Corriger')
+  if a is not None:
+   if not all(str(v).strip() for v in a.values()):st.warning('Complète les réponses.');st.stop()
+   rs=grade(qs,a)
+   rm.record_results(s,key,today,rs)
+   batch['results']=rs;batch['done']=True;s['drafts'].pop(key,None)
+   if choice==rm.MODES[0]:s['revision_day']=today;s['revision_results']=rs
+   commit()
 elif page=='Devoirs':
  h=s['homework'].get(today)
  if mode!='devoirs':st.info('Devoirs disponibles les jours de classe de 18h à 22h.');st.stop()
@@ -259,11 +270,17 @@ elif page=='Devoirs':
  key='devoir_'+today;qs=draw(pool,10,key);st.subheader('Devoirs du soir · 10 questions');a=render_questions(qs,key,'Rendre mes devoirs')
  if a is not None and state_now()=='devoirs':
   if not all(a.values()):st.warning('Complète les devoirs avant de les rendre.');st.stop()
+  activity.record(s,key,today,'Devoir',qs,a)
   s['homework'][today]={'day':today,'questions':qs,'answers':a,'graded':False};s['drafts'].pop(key,None);commit()
 elif page=='Carnet':
  st.subheader('Carnet de notes et corrections');
+ hist=activity.history(s)
+ if hist:
+  st.markdown('**Temps de travail estimé par activité**')
+  st.table([{'Date':d,'Questions':v['count'],**{c:v[c] for c in activity.CATEGORIES},'Durée estimée':study.fmt(v['seconds'])} for d,v in sorted(hist.items(),reverse=True)[:30]])
+  st.caption('Estimation : 30 s par QCM, 1 min par réponse écrite rendue. La lecture des cours et les pauses ne sont pas mesurées.')
  if s.get('study_time'):
-  st.markdown('**Historique du temps d’étude**');st.table([{'Date':d,'Matin':study.fmt(v['matin']),'Après-midi':study.fmt(v['apres_midi']),'Soir':study.fmt(v['soir']),'Total':study.fmt(sum(v.values()))} for d in sorted(s['study_time'],reverse=True)[:30] for v in [study.totals(s,d)]])
+  st.markdown('**Ancien historique du chronomètre (avant V11.11)**');st.table([{'Date':d,'Matin':study.fmt(v['matin']),'Après-midi':study.fmt(v['apres_midi']),'Soir':study.fmt(v['soir']),'Total':study.fmt(sum(v.values()))} for d in sorted(s['study_time'],reverse=True)[:30] for v in [study.totals(s,d)]])
  st.caption(f"{len(s.get('review_cards',{}))} cartes suivies · {len(s.get('level_exams',{}))} examens validés")
  if s['notes']:
   st.table(s['notes'])

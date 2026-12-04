@@ -11,7 +11,7 @@ class TestCarnet(unittest.TestCase):
         code = compile(ast.Module(body=branch.body, type_ignores=[]), 'carnet', 'exec')
         for notes in ([], [{'date':'2026-12-03','type':'Devoir','score':10.0}]):
             st=Mock()
-            exec(code, {'st':st, 's':{'notes':notes,'homework':{}}})
+            exec(code, {'st':st, 'activity':__import__('activity_time'), 's':{'notes':notes,'homework':{}}})
             if notes:
                 st.table.assert_called_once_with(notes)
                 st.info.assert_not_called()
